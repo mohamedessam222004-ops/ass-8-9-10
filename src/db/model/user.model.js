@@ -1,90 +1,179 @@
 
-import mongoose, { Schema } from "mongoose";
-import { gender_enum, providerEnum, RoleEnum } from "../../common/enum/index.js";
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+import {
+    gender_enum,
+    providerEnum,
+    RoleEnum
+} from "../../common/enum/index.js";
+import { splitFullName } from "../../common/utils/validators.js";
 
-const userSchema = new mongoose.Schema(
-  {
-    firstName: {
-      type: String,
-      minlength: 2,
-      maxlength: 25,
-      required: true,
-      trim: true,
+export const usermodel = sequelize.define(
+    "user",
+    {
+        id: {
+            type: DataTypes.UUID,
+            defaultValue: DataTypes.UUIDV4,
+            primaryKey: true,
+        },
+
+        _id: {
+            type: DataTypes.VIRTUAL,
+            get() {
+                return this.getDataValue("id");
+            },
+        },
+
+        firstName: {
+            type: DataTypes.STRING(25),
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+                len: [2, 25],
+            },
+            set(value) {
+                this.setDataValue(
+                    "firstName",
+                    typeof value === "string" ? value.trim() : value
+                );
+            },
+        },
+
+        lastName: {
+            type: DataTypes.STRING(25),
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+                len: [2, 25],
+            },
+            set(value) {
+                this.setDataValue(
+                    "lastName",
+                    typeof value === "string" ? value.trim() : value
+                );
+            },
+        },
+
+        email: {
+            type: DataTypes.STRING,
+            unique: true,
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+            },
+            set(value) {
+                this.setDataValue(
+                    "email",
+                    typeof value === "string"
+                        ? value.trim().toLowerCase()
+                        : value
+                );
+            },
+        },
+
+        password: {
+            type: DataTypes.TEXT,
+        },
+
+        phone: {
+            type: DataTypes.TEXT,
+        },
+
+        DOB: {
+            type: DataTypes.DATE,
+        },
+
+        confirmEmail: {
+            type: DataTypes.DATE,
+        },
+
+        image: {
+            type: DataTypes.TEXT,
+        },
+
+        coverImage: {
+            type: DataTypes.ARRAY(DataTypes.TEXT),
+            defaultValue: [],
+        },
+
+        gender: {
+            type: DataTypes.INTEGER,
+            defaultValue: gender_enum.MALE,
+            validate: {
+                isIn: [Object.values(gender_enum)],
+            },
+        },
+
+        role: {
+            type: DataTypes.INTEGER,
+            defaultValue: RoleEnum.USER,
+            validate: {
+                isIn: [Object.values(RoleEnum)],
+            },
+        },
+
+        provider: {
+            type: DataTypes.INTEGER,
+            defaultValue: providerEnum.SYSTEM,
+            validate: {
+                isIn: [Object.values(providerEnum)],
+            },
+        },
+
+        isActive: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: true,
+        },
+
+        username: {
+            type: DataTypes.VIRTUAL,
+
+            set(value) {
+                const name = splitFullName(value);
+                if (!name) return;
+                this.setDataValue("firstName", name.firstName);
+                this.setDataValue("lastName", name.lastName);
+            },
+
+            get() {
+                return `${this.firstName} ${this.lastName}`;
+            },
+        },
     },
 
-    lastName: {
-      type: String,
-      minlength: 2,
-      maxlength: 25,
-      required: true,
-      trim: true,
-    },
+    {
+        tableName: "users",
+        timestamps: true,
 
-    email: {
-      type: String,
-      unique: true,
-      required: true,
-      trim: true,
-      lowercase: true,
-    },
+        hooks: {
+            beforeFind(options) {
+                if (
+                    options?.where &&
+                    typeof options.where.email === "string"
+                ) {
+                    options.where.email = options.where.email
+                        .trim()
+                        .toLowerCase();
+                }
+            },
+        },
 
-    password: {
-      type: String,
-      required: function(){
-        return this.provider==providerEnum.SYSTEM
-      },
-    },
-
-    phone: {
-      type: String,
-    },
-
-    DOB: {
-      type: Date,
-    },
-
-    confirmEmail: {
-      type: Date,
-    },
-
-    image: {
-      type: String,
-    },
-
-    coverImage: {
-      type: [String],
-      default: [],
-    },
-
-    gender: {
-      type: Number,
-      enum: Object.values(gender_enum),
-      default: gender_enum.MALE,
-    },
-    role:   {type: Number,
-      enum: Object.values(RoleEnum),
-      default: RoleEnum.USER,
-    },
-    provider:   {type: Number,
-      enum: Object.values(providerEnum),
-      default: providerEnum.SYSTEM,
-    },
-  },
-
-  {
-    timestamps: true,
-    toObject: { virtuals: true },
-    toJSON: { virtuals: true },
-    strict: true,
-    strictQuery: true,
-    autoIndex:true
-  }
+        validate: {
+            passwordRequiredForSystem() {
+                if (
+                    this.provider == providerEnum.SYSTEM &&
+                    !this.password
+                ) {
+                    throw new Error("password is required");
+                }
+            },
+        },
+    }
 );
-userSchema.virtual("username").set(function(value) {
-    const [firstName, lastName] = value?.trim().split(/\s+/) || [];
-    this.set({ firstName, lastName });
-}).get(function() {
-    return `${this.firstName} ${this.lastName}`;
-});
 
-export const usermodel = mongoose.model("user",userSchema)
+usermodel.prototype.toJSON = function () {
+    const values = { ...this.get({ plain: true }) };
+    delete values.password;
+    return values;
+};

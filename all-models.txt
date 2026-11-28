@@ -1,0 +1,422 @@
+
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+import {
+    gender_enum,
+    providerEnum,
+    RoleEnum
+} from "../../common/enum/index.js";
+
+export const usermodel = sequelize.define(
+    "user",
+    {
+        id: {
+            type: DataTypes.UUID,
+            defaultValue: DataTypes.UUIDV4,
+            primaryKey: true,
+        },
+
+        _id: {
+            type: DataTypes.VIRTUAL,
+            get() {
+                return this.getDataValue("id");
+            },
+        },
+
+        firstName: {
+            type: DataTypes.STRING(25),
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+                len: [2, 25],
+            },
+            set(value) {
+                this.setDataValue(
+                    "firstName",
+                    typeof value === "string" ? value.trim() : value
+                );
+            },
+        },
+
+        lastName: {
+            type: DataTypes.STRING(25),
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+                len: [2, 25],
+            },
+            set(value) {
+                this.setDataValue(
+                    "lastName",
+                    typeof value === "string" ? value.trim() : value
+                );
+            },
+        },
+
+        email: {
+            type: DataTypes.STRING,
+            unique: true,
+            allowNull: false,
+            validate: {
+                notEmpty: true,
+            },
+            set(value) {
+                this.setDataValue(
+                    "email",
+                    typeof value === "string"
+                        ? value.trim().toLowerCase()
+                        : value
+                );
+            },
+        },
+
+        password: {
+            type: DataTypes.TEXT,
+        },
+
+        phone: {
+            type: DataTypes.TEXT,
+        },
+
+        DOB: {
+            type: DataTypes.DATE,
+        },
+
+        confirmEmail: {
+            type: DataTypes.DATE,
+        },
+
+        image: {
+            type: DataTypes.TEXT,
+        },
+
+        coverImage: {
+            type: DataTypes.ARRAY(DataTypes.TEXT),
+            defaultValue: [],
+        },
+
+        gender: {
+            type: DataTypes.INTEGER,
+            defaultValue: gender_enum.MALE,
+            validate: {
+                isIn: [Object.values(gender_enum)],
+            },
+        },
+
+        role: {
+            type: DataTypes.INTEGER,
+            defaultValue: RoleEnum.USER,
+            validate: {
+                isIn: [Object.values(RoleEnum)],
+            },
+        },
+
+        provider: {
+            type: DataTypes.INTEGER,
+            defaultValue: providerEnum.SYSTEM,
+            validate: {
+                isIn: [Object.values(providerEnum)],
+            },
+        },
+
+        isActive: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: true,
+        },
+
+        username: {
+            type: DataTypes.VIRTUAL,
+
+            set(value) {
+                const [firstName, lastName] =
+                    value?.trim().split(/\s+/) || [];
+
+                this.setDataValue("firstName", firstName);
+                this.setDataValue("lastName", lastName);
+            },
+
+            get() {
+                return `${this.firstName} ${this.lastName}`;
+            },
+        },
+    },
+
+    {
+        tableName: "users",
+        timestamps: true,
+
+        hooks: {
+            beforeFind(options) {
+                if (
+                    options?.where &&
+                    typeof options.where.email === "string"
+                ) {
+                    options.where.email = options.where.email
+                        .trim()
+                        .toLowerCase();
+                }
+            },
+        },
+
+        validate: {
+            passwordRequiredForSystem() {
+                if (
+                    this.provider == providerEnum.SYSTEM &&
+                    !this.password
+                ) {
+                    throw new Error("password is required");
+                }
+            },
+        },
+    }
+);
+
+usermodel.prototype.toJSON = function () {
+    const values = { ...this.get({ plain: true }) };
+    delete values.password;
+    return values;
+};
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+import { decimalField, uuidPk } from "./helpers.js";
+import { CURRENCY } from "../../modules/config.js";
+
+// WALLETS: محفظة اليوزر. الرصيد مش بيقل عن صفر:
+// validation هنا + CHECK constraint في الداتابيز (بيتضاف في bootstrapdb)
+export const walletmodel = sequelize.define(
+  "wallet",
+  {
+    id: uuidPk(),
+    userId: {
+      type: DataTypes.UUID,
+      allowNull: false,
+    },
+    currency: {
+      type: DataTypes.STRING(3),
+      allowNull: false,
+      defaultValue: CURRENCY,
+    },
+    balance: decimalField("balance", 12, 2, {
+      allowNull: false,
+      defaultValue: 0,
+      validate: { min: 0 },
+    }),
+  },
+  {
+    tableName: "wallets",
+    timestamps: true,
+    indexes: [{ unique: true, fields: ["userId", "currency"] }],
+  }
+);
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+
+// Read-only mapping to the teammate's existing transit station catalog.
+// `id` is an application alias for catalog_id. This is NOT the unresolved
+// station_id used by route_stations for all rows.
+export const stationmodel = sequelize.define(
+  "transitStationCatalog",
+  {
+    id: { type: DataTypes.BIGINT, primaryKey: true, field: "catalog_id" },
+    mode: { type: DataTypes.STRING, allowNull: false },
+    line: { type: DataTypes.STRING, allowNull: false },
+    branch: { type: DataTypes.STRING, allowNull: true },
+    sequence: { type: DataTypes.INTEGER, allowNull: true, field: "seq" },
+    name: { type: DataTypes.STRING, allowNull: false, field: "name_en" },
+    nameAr: { type: DataTypes.STRING, allowNull: true, field: "name_ar" },
+    status: { type: DataTypes.STRING, allowNull: true },
+    interchangeWith: { type: DataTypes.TEXT, allowNull: true, field: "interchange_with" },
+    notes: { type: DataTypes.TEXT, allowNull: true },
+    latitude: { type: DataTypes.DOUBLE, allowNull: true },
+    longitude: { type: DataTypes.DOUBLE, allowNull: true },
+    coordinateSource: { type: DataTypes.TEXT, allowNull: true, field: "coordinate_source" },
+    coordinateAccuracyM: { type: DataTypes.INTEGER, allowNull: true, field: "coordinate_accuracy_m" }
+  },
+  {
+    tableName: "transit_station_catalog",
+    timestamps: false,
+    underscored: true
+  }
+);
+
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+
+export const routemodel = sequelize.define(
+    "route",
+    {
+       id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: false,
+},
+
+        nameEn: {
+            type: DataTypes.STRING(200),
+            field: "name_en",
+            allowNull: false,
+        },
+
+        nameAr: {
+            type: DataTypes.STRING(200),
+            field: "name_ar",
+            allowNull: false,
+        },
+
+        transportType: {
+            type: DataTypes.STRING(50),
+            field: "transport_type",
+            allowNull: false,
+        },
+
+        fareType: {
+            type: DataTypes.STRING(50),
+            field: "fare_type",
+            allowNull: false,
+        },
+
+        baseFare: {
+            type: DataTypes.DECIMAL(10, 2),
+            field: "base_fare",
+            allowNull: false,
+        },
+
+        farePerKm: {
+            type: DataTypes.DECIMAL(10, 2),
+            field: "fare_per_km",
+            allowNull: false,
+        },
+    },
+    {
+        tableName: "routes",
+        timestamps: false,
+    }
+);
+
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+
+
+// TRIPS: Existing database-compatible model
+export const tripmodel = sequelize.define(
+    "trip",
+    {
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            allowNull: false,
+        },
+routeId: {
+    type: DataTypes.INTEGER,
+    field: "route_id",
+    allowNull: false,
+},
+
+vehicleId: {
+  type: DataTypes.INTEGER,
+  field: 'vehicleId'   // أو شيل الـ field خالص لو مفيش underscored
+},
+
+startTime: {
+    type: DataTypes.DATE,
+    field: "start_time",
+    allowNull: false,
+},
+
+endTime: {
+    type: DataTypes.DATE,
+    field: "end_time",
+    allowNull: true,
+},
+
+    
+
+        passengerCount: {
+            type: DataTypes.INTEGER,
+            field: "passenger_count",
+            allowNull: true,
+        },
+
+        congestionLevel: {
+            type: DataTypes.STRING(50),
+            field: "congestion_level",
+            allowNull: true,
+        },
+    },
+    {
+        tableName: "trips",
+        timestamps: false,
+    }
+);
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+import { uuidPk } from "./helpers.js";
+import { TransportTypeEnum, VehicleStatusEnum } from "../../common/enum/booking.enum.js";
+
+// VEHICLES: الأسطول (باص / مترو / قطر) وسعة كل مركبة
+export const vehiclemodel = sequelize.define(
+  "vehicle",
+  {
+    id: uuidPk(),
+    type: {
+      type: DataTypes.STRING(10),
+      allowNull: false,
+      validate: { isIn: [Object.values(TransportTypeEnum)] },
+    },
+    number: {
+      type: DataTypes.STRING(40),
+      allowNull: false,
+      unique: true,
+      validate: { notEmpty: true },
+    },
+    capacity: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      validate: { min: 1 },
+    },
+    status: {
+      type: DataTypes.STRING(15),
+      allowNull: false,
+      defaultValue: VehicleStatusEnum.ACTIVE,
+      validate: { isIn: [Object.values(VehicleStatusEnum)] },
+    },
+  },
+  { tableName: "vehicles", timestamps: true }
+);
+import { DataTypes } from "sequelize";
+import { sequelize } from "../connection.db.js";
+import { decimalField, uuidPk } from "./helpers.js";
+import { BookingStatusEnum } from "../../common/enum/booking.enum.js";
+
+// BOOKINGS: حجز كامل لراكب (ممكن يبقى فيه أكتر من مقطع رحلة)
+// expiresAt: مهلة الدفع. لو الحجز فضل pending بعدها بيتحول expired والمقاعد بتتحرر
+export const bookingmodel = sequelize.define(
+  "booking",
+  {
+    id: uuidPk(),
+    passengerId: {
+      type: DataTypes.UUID,
+      allowNull: false,
+    },
+    status: {
+      type: DataTypes.STRING(15),
+      allowNull: false,
+      defaultValue: BookingStatusEnum.PENDING,
+      validate: { isIn: [Object.values(BookingStatusEnum)] },
+    },
+    totalCost: decimalField("totalCost", 10, 2, {
+      allowNull: false,
+      defaultValue: 0,
+      validate: { min: 0 },
+    }),
+    expiresAt: {
+      type: DataTypes.DATE,
+    },
+  },
+  {
+    tableName: "bookings",
+    timestamps: true,
+    indexes: [{ fields: ["passengerId", "createdAt"] }, { fields: ["status", "expiresAt"] }],
+  }
+);

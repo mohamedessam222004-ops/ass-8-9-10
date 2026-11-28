@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.rar
+*.zip
+*.log
+.DS_Store
