@@ -1,3 +1,5 @@
+"""Dev check: spins up a throw-away PostgreSQL (pip install pgserver), loads the plain tables from the
+backup into it, then proves the live-database loader builds the same network as the backup loader."""
 import sys, pathlib, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgserver, psycopg
@@ -28,4 +30,3 @@ assert len(a.nodes) == len(b.nodes) and edges(a) == edges(b)
 assert {k: (v.lat, v.catalog_id) for k, v in a.nodes.items()} == {k: (v.lat, v.catalog_id) for k, v in b.nodes.items()}
 print("OK: PostgreSQL loader == backup loader:", len(b.nodes), "nodes,", len(edges(b)), "edges")
 srv.cleanup()
-

@@ -1,3 +1,4 @@
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -19,7 +20,12 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Multimodal Route Recommendation AI Service", version="0.1.0", lifespan=lifespan)
+# production: no interactive docs / OpenAPI schema (the service only listens on 127.0.0.1 anyway)
+_PROD = os.getenv("APP_ENV", "").lower() == "production"
+app = FastAPI(
+    title="Multimodal Route Recommendation AI Service", version="0.1.0", lifespan=lifespan,
+    docs_url=None if _PROD else "/docs", redoc_url=None if _PROD else "/redoc", openapi_url=None if _PROD else "/openapi.json",
+)
 
 
 def _node_dict(n):
@@ -28,6 +34,7 @@ def _node_dict(n):
 
 
 def resolve(place: Place, net, label: str):
+    """-> [Access]"""
     if place.node_id:
         if place.node_id not in net.nodes:
             raise HTTPException(404, f"{label}: node_id {place.node_id} not found")
@@ -37,6 +44,9 @@ def resolve(place: Place, net, label: str):
         if not ids:
             raise HTTPException(404, f"{label}: catalog_id {place.catalog_id} is not in the routing network")
         return snap_place(net, ids)
+    # Coordinates take priority over the display name. The frontend may send
+    # names such as "GPS location" or "Selected destination" for UI purposes;
+    # these are labels, not station names.
     if place.lat is not None and place.lon is not None:
         if not (-90 <= place.lat <= 90 and -180 <= place.lon <= 180):
             raise HTTPException(422, f"{label}: invalid latitude/longitude")
@@ -101,4 +111,3 @@ def recommend(req: RecommendRequest):
             "fares": "placeholder demo fares (database fares are all 0)" if placeholder else "from database",
         },
     }
-

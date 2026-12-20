@@ -1,0 +1,37 @@
+/* download.html – the Android app download page */
+.dl-main{color:#fff;background:radial-gradient(900px 420px at 100% 0,rgba(99,102,241,.28),transparent 60%),radial-gradient(700px 420px at 0 100%,rgba(14,165,233,.16),transparent 60%),linear-gradient(160deg,#0b1020,#111735 70%,#0b1020);padding:64px 0 70px;min-height:70vh}
+.dl-hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr);gap:48px;align-items:center}
+.dl-copy .dl-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(99,102,241,.18);border:1px solid rgba(165,180,252,.35);color:#c7d2fe;font-size:12px;letter-spacing:2.5px;font-weight:600}
+.dl-copy .dl-badge i{font-size:15px;color:#4ade80;letter-spacing:0}
+.dl-copy h1{font-size:clamp(34px,5vw,54px);line-height:1.1;font-weight:600;margin:18px 0 14px}
+.dl-copy .lead{max-width:520px;color:#cbd5e1;font-size:17px;line-height:1.65;margin:0 0 30px}
+.dl-btn{display:inline-flex;align-items:center;gap:16px;padding:16px 30px 16px 24px;border-radius:18px;background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 55%,#0ea5e9 100%);color:#fff;text-decoration:none;box-shadow:0 22px 44px -16px rgba(99,102,241,.85);transition:transform .2s,box-shadow .2s}
+.dl-btn:hover{transform:translateY(-3px);box-shadow:0 28px 50px -16px rgba(99,102,241,.95)}
+.dl-btn:active{transform:translateY(0)}
+.dl-btn>i{font-size:26px}
+.dl-btn span{display:flex;flex-direction:column;line-height:1.15;text-align:start}
+.dl-btn small{font-size:12px;opacity:.85;letter-spacing:.3px}
+.dl-btn b{font-size:22px;font-weight:600}
+.dl-meta{margin:16px 0 0;color:#94a3b8;font-size:13.5px}
+.dl-ios{margin:22px 0 0;max-width:520px;padding:14px 16px;border-radius:14px;background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.16);color:#cbd5e1;font-size:14px;line-height:1.6}
+.dl-ios i{margin-inline-end:6px;color:#e2e8f0}
+.dl-ios a{color:#a5b4fc;font-weight:600}
+.dl-qr-card{justify-self:end;width:100%;max-width:300px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:26px 24px;border-radius:26px;background:#fff;color:#0f172a;text-align:center;box-shadow:0 34px 70px -24px rgba(0,0,0,.7)}
+.dl-qr-card[hidden]{display:none}
+.dl-qr{width:200px;height:200px;margin-bottom:10px}
+.dl-qr svg{width:100%;height:100%;display:block}
+.dl-qr-card b{font-size:16px}
+.dl-qr-card span{font-size:13px;color:#64748b;line-height:1.5}
+.dl-steps{margin-top:64px}
+.dl-steps h2{font-size:24px;font-weight:600;margin:0 0 20px}
+.dl-steps ol{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;counter-reset:s}
+.dl-steps li{counter-increment:s;position:relative;display:flex;flex-direction:column;gap:12px;padding:22px 20px;border-radius:20px;background:rgba(19,28,49,.85);border:1px solid #273449}
+.dl-steps li::before{content:counter(s);position:absolute;top:16px;inset-inline-end:18px;font-size:13px;font-weight:600;color:#64748b}
+.dl-steps li>i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:rgba(99,102,241,.18);color:#a5b4fc;font-size:18px}
+.dl-steps li b{display:block;font-size:15.5px;margin-bottom:4px}
+.dl-steps li span{font-size:13.5px;color:#94a3b8;line-height:1.55}
+.dl-note{margin:22px 0 0;color:#cbd5e1;font-size:14px;line-height:1.6}
+.dl-hash{margin:10px 0 0;color:#64748b;font-size:12px;word-break:break-all}
+.dl-hash code{font-size:11.5px;color:#94a3b8}
+@media(max-width:900px){.dl-hero{grid-template-columns:minmax(0,1fr)}.dl-qr-card{justify-self:start}.dl-steps ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.dl-main{padding:38px 0 50px}.dl-btn{width:100%;justify-content:center}.dl-steps ol{grid-template-columns:minmax(0,1fr)}.dl-steps{margin-top:44px}}

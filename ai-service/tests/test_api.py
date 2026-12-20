@@ -28,7 +28,7 @@ def test_catalog_id_round_trip_for_booking_bridge(client):
 def test_errors(client):
     assert client.post("/recommend", json=body(origin={"name": "zzzz"})).status_code == 404
     assert client.post("/recommend", json=body(origin={"name": "Attaba"}, destination={"name": "Attaba"})).status_code == 422
-    assert client.post("/recommend", json=body(origin={"name": "El"})).status_code == 422
+    assert client.post("/recommend", json=body(origin={"name": "El"})).status_code == 422       # ambiguous
     assert client.post("/recommend", json={"origin": {}, "destination": {"name": "Attaba"}}).status_code == 422
     assert client.post("/recommend", json=body(origin={"lat": 25.0, "lon": 10.0})).status_code == 422
 
@@ -48,9 +48,8 @@ def test_map_point_far_from_stations_uses_taxi_access_and_flags_placeholder(clie
 
 
 def test_outside_egypt_and_too_close_and_unreachable(client):
-    assert client.post("/recommend", json=body(origin={"lat": 24.7, "lon": 46.7})).status_code == 422
+    assert client.post("/recommend", json=body(origin={"lat": 24.7, "lon": 46.7})).status_code == 422   # Riyadh
     near = {"lat": 30.05, "lon": 31.24}
     assert client.post("/recommend", json={"origin": near, "destination": {"lat": 30.051, "lon": 31.241}}).status_code == 422
-    r = client.post("/recommend", json=body(origin={"lat": 23.0, "lon": 28.0}))
+    r = client.post("/recommend", json=body(origin={"lat": 23.0, "lon": 28.0}))                         # empty desert
     assert r.status_code == 422 and "no transport station" in r.json()["detail"]
-

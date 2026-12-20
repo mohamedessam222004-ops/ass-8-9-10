@@ -1,0 +1,42 @@
+<!DOCTYPE html><html lang="en" data-page="checkout"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buy Ticket – ARRIVE</title><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><script src="auth.js"></script><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="pay.css"></head><body class="si">
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html" class="">Home</a></li><li><a href="index.html#about">About</a></li><li><a href="services.html">Services</a></li><li><a href="index.html#features">Features</a></li><li><a href="#contact">Contact</a></li></ul></nav>
+<a href="#contact" class="btn cta">Get Started →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<main class="pay-main"><div class="wrap">
+<h1 id="pageTitle">Buy Ticket</h1><p class="lead" id="pageLead"></p>
+<div class="alert" id="alert" role="status" aria-live="polite" hidden></div>
+<div class="grid2">
+<form id="payForm" class="panel-w" novalidate>
+<h2>1. Your trip</h2>
+<label class="fld" id="typeRow" hidden><span id="typeLabel">Type<select name="type"></select></span></label>
+<div class="two"><label class="fld">From<select name="from"></select></label><label class="fld">To<select name="to"></select></label></div>
+<label class="fld">Passengers<select name="pax"></select></label>
+<h2>2. Payment method</h2>
+<div class="methods"><label class="method on"><input type="radio" name="method" value="card" checked><span>💳</span>Card</label><label class="method"><input type="radio" name="method" value="wallet"><span>📱</span>Mobile wallet</label></div>
+<div id="cardFields">
+<label class="fld" data-f="name">Name on card<input name="name" autocomplete="cc-name" placeholder="Omar Maher"><span class="msg"></span></label>
+<label class="fld" data-f="number">Card number<input name="number" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242" maxlength="23"><span class="msg"></span></label>
+<div class="two"><label class="fld" data-f="expiry">Expiry<input name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5"><span class="msg"></span></label><label class="fld" data-f="cvc">Security code<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" type="password"><span class="msg"></span></label></div>
+</div>
+<div id="walletFields" hidden>
+<label class="fld" data-f="provider">Wallet<select name="provider"><option value="">Choose your wallet</option><option>Vodafone Cash</option><option>Orange Cash</option><option>e&amp; money</option><option>WE Pay</option></select><span class="msg"></span></label>
+<label class="fld" data-f="phone">Mobile number<input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" maxlength="11"><span class="msg"></span></label>
+</div>
+<button class="btn pay" type="submit" id="payBtn">Pay</button>
+<p class="note">🔒 Card details are checked and sent to the payment gateway only. ARRIVE saves just the card type and last 4 digits, never the full number or the security code.</p>
+</form>
+<aside class="panel-w"><h2>Order summary</h2>
+<div class="route-line"><span id="sumFrom"></span><i>➜</i><span id="sumTo"></span></div>
+<div class="sum-row" id="rowType" hidden><span>Type</span><b id="sumType"></b></div>
+<div class="sum-row"><span>Stations travelled</span><b id="sumStations"></b></div>
+<div class="sum-row"><span>Fare per passenger</span><b id="sumFare"></b></div>
+<div class="sum-row"><span>Passengers</span><b id="sumPax"></b></div>
+<div class="sum-row sum-total"><span>Total</span><b id="sumTotal"></b></div>
+<p class="note" id="estNote" hidden>~ Estimated fare. The official price may differ, so please confirm it before travelling.</p>
+<p class="note" id="validNote"></p><p class="note">Need another ticket? <span id="switchLinks"></span></p>
+<div class="sandbox"><b>Sandbox gateway – no real money is taken.</b><br>Approved card: 4242 4242 4242 4242<br>Declined card: 4000 0000 0000 0002<br>Use any future date and any 3-digit code.<br>Wallet: any 01xxxxxxxxx number (01000000000 is declined).</div></aside>
+</div>
+</div></main>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<ul><li><a href="index.html">Home</a></li><li><a href="index.html#about">About</a></li><li><a href="services.html">Services</a></li><li><a href="index.html#features">Features</a></li><li><a href="mailto:hello@arrive.example">Contact</a></li></ul>
+<span class="social"><a href="#" aria-label="Facebook">f</a><a href="#" aria-label="X">𝕏</a><a href="#" aria-label="Instagram">◎</a><a href="#" aria-label="LinkedIn">in</a></span><span>© 2026 ARRIVE. All rights reserved.</span></div></footer><script src="script.js"></script><script src="qrcode.js"></script><script src="services-data.js"></script><script src="gateway.js"></script><script src="tickets-core.js"></script><script src="checkout.js"></script></body></html>

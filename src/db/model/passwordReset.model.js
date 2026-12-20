@@ -22,6 +22,12 @@ export const passwordresetmodel = sequelize.define(
     usedAt: {
       type: DataTypes.DATE,
     },
+    // عدد المحاولات الغلط للكود (بعد الحد الأقصى الكود بيتلغي)
+    attempts: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+    },
   },
   {
     tableName: "password_resets",

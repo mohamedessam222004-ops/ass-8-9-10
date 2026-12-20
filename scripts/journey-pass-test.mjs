@@ -1,4 +1,6 @@
+import { adminLogin } from "./lib/admin-login.mjs";
 import pg from "pg";
+import { completeProfile } from "./test-profile.mjs";
 
 const B = process.env.BASE_URL ?? "http://localhost:3000";
 const DB = process.env.db_uri ?? process.env.DB_URI;
@@ -18,11 +20,14 @@ await db.connect();
 const make = async (n) => {
     const email = `${n}${Date.now()}${Math.floor(Math.random() * 1e4)}@jp.com`;
     await api("POST", "/auth/signup", { email, password: "Pass12345", username: `User${n} Jp`, phone: "01000000000" });
-    return { email, token: (await api("POST", "/auth/login", { email, password: "Pass12345" })).d.access_token };
+    const token = (await api("POST", "/auth/login", { email, password: "Pass12345" })).d.access_token;
+    await completeProfile(B, token);
+    return { email, token };
 };
 const a = await make("a"), b = await make("b"), adm = await make("adm");
 await db.query("UPDATE users SET role = 1 WHERE email = $1", [adm.email]);
-adm.token = (await api("POST", "/auth/login", { email: adm.email, password: "Pass12345" })).d.access_token;
+// الأدمن بيدخل من admin-api بالباسورد + كود الموبايل (TOTP)
+adm.token = (await adminLogin(adm.email, "Pass12345")).access_token;
 
 const m = await api("POST", "/payment/methods", { token: "tok_visa" }, a.token);
 await api("POST", "/payment/wallet/topup", { amount: 4000, paymentMethodId: m.d.id }, a.token);
@@ -82,7 +87,14 @@ ok("pay confirms the booking", payRes.s === 200 && payRes.d.booking.status === "
 
 const passRes = await api("GET", `/journey/pass/booking/${bookingId}`, null, a.token);
 const P = passRes.d;
-ok("pass issued after payment with ONE QR", passRes.s === 200 && /^ITS2\./.test(P.qr.payload) && P.qr.imageDataUrl.startsWith("data:image/png"), passRes.j);
+ok("pass issued after payment with ONE QR", passRes.s === 200 && /\/trip\.html#ITS3\.[A-Za-z0-9_-]{70}$/.test(P.qr.payload) && P.qr.imageDataUrl.startsWith("data:image/png"), passRes.j);
+ok("QR text does not reveal the pass id or nonce", !P.qr.payload.includes(P.id) && !P.qr.payload.includes(bookingId));
+const tokenOf = (u) => u.slice(u.indexOf("ITS3."));
+const view = await api("POST", "/journey/pass/view", { token: tokenOf(P.qr.payload) });
+ok("phone scan page: trip details without login", view.s === 200 && view.d.legs.length === P.legs.length && view.d.state && view.d.legs[0].from.name, view.j);
+ok("phone scan page: no ids or passenger data", view.s === 200 && !JSON.stringify(view.d).includes(P.id) && !JSON.stringify(view.d).includes(bookingId) && !("passengerId" in view.d));
+ok("phone scan page: tampered token -> 404", (await api("POST", "/journey/pass/view", { token: tokenOf(P.qr.payload).slice(0, -3) + "AAA" })).s === 404);
+ok("phone scan page: missing token -> 404", (await api("POST", "/journey/pass/view", {})).s === 404);
 ok("pass lists all legs in order", P.legs.length === twoLeg.legs.length && P.legs.every((l, i) => l.position === i + 1 && l.state === "waiting"));
 const firstBoard = new Date(twoLeg.legs[0].departureTime).getTime();
 const lastAlight = new Date(twoLeg.legs[twoLeg.legs.length - 1].arrivalTime).getTime();
@@ -114,29 +126,26 @@ r = await scan("exit");
 ok("exit before any entry rejected", r.s === 409, r.j);
 r = await scan("entry", { stationId: st(1, "from") === st(0, "from") ? st(0, "to") : 999999 });
 ok("entry at a wrong station rejected", r.s === 409, r.j);
+const nLegs = P.legs.length;
 r = await scan("entry", { stationId: st(0, "from") });
-ok("entry leg 1 accepted at the right station", r.s === 200 && r.d.leg.position === 1 && r.d.legsRemaining === twoLeg.legs.length, r.j);
+ok("one entry at the first station opens the whole journey", r.s === 200 && r.d.leg.position === 1 && r.d.leg.to === P.legs[nLegs - 1].to.name && r.d.transfers === nLegs - 1 && r.d.legsRemaining === nLegs, r.j);
 r = await scan("entry");
-ok("second entry while inside rejected", r.s === 409, r.j);
+ok("second entry while inside rejected (no scan at transfers)", r.s === 409, r.j);
 r = await scan("exit", { stationId: 999999 });
 ok("exit at a wrong station rejected", r.s === 409, r.j);
+if (nLegs > 1) {
+    r = await scan("exit", { stationId: st(0, "to") === st(nLegs - 1, "to") ? 999999 : st(0, "to") });
+    ok("exit at the transfer station rejected when station check is on", r.s === 409, r.j);
+}
 
 await db.query(`UPDATE journey_passes SET "validUntil" = now() - interval '5 hours' WHERE "bookingId" = $1`, [bookingId]);
 const mid = await api("GET", `/journey/pass/booking/${bookingId}`, null, a.token);
 ok("after entry the pass stays valid past the 2h window", mid.d.status === "active" && mid.d.validNow === true && mid.d.inside === true, mid.d);
 
-r = await scan("exit", { stationId: st(0, "to") });
-ok("exit leg 1 accepted", r.s === 200 && r.d.leg.position === 1 && r.d.journeyCompleted === false && r.d.legsRemaining === twoLeg.legs.length - 1, r.j);
+r = await scan("exit", { stationId: st(nLegs - 1, "to") });
+ok("one exit at the final station completes the journey", r.s === 200 && r.d.journeyCompleted === true && r.d.legsRemaining === 0, r.j);
 r = await scan("exit");
 ok("second exit rejected", r.s === 409, r.j);
-
-for (let i = 1; i < twoLeg.legs.length; i++) {
-    r = await scan("entry", { stationId: st(i, "from") });
-    ok(`entry leg ${i + 1} accepted (transfer) even after window`, r.s === 200 && r.d.leg.position === i + 1, r.j);
-    r = await scan("exit", { stationId: st(i, "to") });
-    ok(`exit leg ${i + 1} accepted`, r.s === 200 && r.d.leg.position === i + 1, r.j);
-}
-ok("last exit completes the journey", r.d.journeyCompleted === true && r.d.legsRemaining === 0, r.d);
 r = await scan("entry");
 ok("QR cannot be used after the journey is completed", r.s === 409, r.j);
 const done = await api("GET", `/journey/pass/booking/${bookingId}`, null, a.token);
@@ -164,8 +173,15 @@ const p3 = (await api("GET", `/journey/pass/booking/${b3}`, null, a.token)).d;
 const cancel = await api("PATCH", `/booking/${b3}/cancel`, null, a.token);
 const cancel2 = cancel.s === 404 ? await api("POST", `/booking/${b3}/cancel`, null, a.token) : cancel;
 ok("booking cancelled", cancel2.s === 200, cancel2.j);
+ok("cancel refunds right away to the wallet", cancel2.d?.refund?.refunded === true && cancel2.d.refund.amount > 0 && cancel2.d.refund.to === "wallet" && cancel2.d.refund.walletBalance !== null && cancel2.d.refund.qrRevoked === true, cancel2.d?.refund);
+const payRow = (await db.query(`SELECT status, "refundedAt" FROM payments WHERE "bookingId" = $1`, [b3])).rows[0];
+ok("payment marked refunded in the same request", payRow?.status === "refunded" && payRow.refundedAt, payRow);
+ok("pass cancelled in the database immediately", (await db.query(`SELECT status FROM journey_passes WHERE "bookingId" = $1`, [b3])).rows[0]?.status === "cancelled");
+const v3 = await api("POST", "/journey/pass/view", { token: p3.qr.payload.slice(p3.qr.payload.indexOf("ITS3.")) });
+ok("phone scan page shows cancelled", v3.s === 200 && v3.d.state === "cancelled", v3.j);
 r = await scan("entry", {}, p3.qr.payload);
 ok("cancelled booking QR rejected", r.s === 409, r.j);
+ok("cancelling twice is rejected (no double refund)", (await api("PATCH", `/booking/${b3}/cancel`, null, a.token)).s === 409);
 
 const s4 = await S({ from: "Giza", to: "Attaba", maxTransfers: 0, departAt: new Date(Date.now() + 8 * 3600e3).toISOString() });
 const o4 = s4.d.options.find((o) => o.bookable);

@@ -1,0 +1,19 @@
+/* extra styles for the sign-in / sign-up pages (loaded after style.css) */
+.field input[type=email]{width:100%;height:50px;padding:0 46px;border:1px solid #cfdcee;border-radius:10px;background:#eaf2fd;font:inherit;font-size:14px;color:var(--ink)}
+.field input[type=email]:focus{outline:2px solid var(--blue);background:#fff}
+.field input[type=text]{padding-left:46px}
+.form-card .field{margin-bottom:16px}
+.field .eye{font-size:16px}
+.alert{padding:11px 14px;border-radius:8px;font-size:13px;line-height:1.45;margin-bottom:16px}
+.alert[hidden]{display:none}
+.alert.error{background:#fdecec;color:#b42323;border:1px solid #f6c8c8}
+.alert.success{background:#dff5e6;color:#1d6b3a;border:1px solid #b9e4c8}
+.alert.info{background:#e6f0fe;color:#0f4fb8;border:1px solid #c5dbfb}
+.rules{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 16px}
+.rules li{font-size:11px;padding:3px 9px;border-radius:12px;background:#e3eaf5;color:#5d6f88;transition:background .2s,color .2s}
+.rules li.ok{background:#dff5e6;color:#1d6b3a}
+.rules li.ok::before{content:"✓ "}
+.btn[disabled]{opacity:.7;cursor:wait;transform:none}
+.btn .label{display:inline-flex;align-items:center;gap:8px}
+.btn.loading .label::before{content:"";width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}

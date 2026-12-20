@@ -1,0 +1,90 @@
+# __DOMAIN__ is replaced by setup-server.sh
+# certbot (setup-server.sh) adds the https (443) blocks and redirects every http request to https.
+# The headers below are repeated in each location that sets its own add_header (nginx does not inherit them).
+
+server_tokens off;
+
+# ---- security headers for the websites
+map $sent_http_content_type $arrive_csp {
+    default "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests";
+}
+
+server {
+    listen 80;
+    server_name __DOMAIN__ www.__DOMAIN__;
+    root /opt/arrive/web/arrive-local;
+    index index.html;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(self), microphone=(), payment=(), geolocation=(self)" always;
+    add_header Content-Security-Policy $arrive_csp always;
+
+    # hidden files (.git, .env, .gitignore), notes and backups are never served
+    location ~ /\.  { deny all; return 404; }
+    location ~* \.(txt|md|bak|old|orig|swp|log|sql|backup|dump|env|sh|mjs|cjs|json)$ { deny all; return 404; }
+    location ~* -backup { deny all; return 404; }
+
+    location / { try_files $uri $uri/ =404; }
+    location ~* \.(css|js|png|jpg|jpeg|svg|webp|avif|woff2?)$ {
+        expires 7d;
+        add_header Cache-Control "public";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+}
+
+server {
+    listen 80;
+    server_name admin.__DOMAIN__;
+    root /opt/arrive/web/arrive-admin;
+    index index.html;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Content-Security-Policy $arrive_csp always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Cache-Control "no-store" always;
+
+    # optional: open the admin panel only from known IPs (uncomment and put your IPs)
+    # allow 1.2.3.4;
+    # deny all;
+
+    location ~ /\.  { deny all; return 404; }
+    location ~* \.(txt|md|bak|old|orig|swp|log)$ { deny all; return 404; }
+    location / { try_files $uri $uri/ /index.html; }
+}
+
+server {
+    listen 80;
+    server_name api.__DOMAIN__;
+    client_max_body_size 1m;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}
+
+server {
+    listen 80;
+    server_name admin-api.__DOMAIN__;
+    client_max_body_size 256k;
+    # optional: same IP allow-list as the admin panel
+    # allow 1.2.3.4;
+    # deny all;
+    location / {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

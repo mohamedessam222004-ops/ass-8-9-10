@@ -126,13 +126,18 @@ export const findPath = (network, origins, destinations, objective, { bannedGrou
             if (!best.has(key)) heap.push({ w: weight(c), c, st: next, boarded: true, prev: cur, key, via: { ride: true } });
         }
 
-        if (cur.boarded) {
+        // changing lines: after a ride (a real transfer), or at the very start before boarding (walk to another
+        // line's station at the same place, e.g. Helwan metro -> Helwan high-speed rail). Without the start case the
+        // search rode one stop out and back to count as "boarded" first: a Helwan -> Helwan leg whose price did not
+        // match at booking time ("the price changed").
+        const atStart = !cur.boarded && !cur.prev;
+        if (cur.boarded || atStart) {
             for (const t of network.transfers.get(cur.st.id) ?? []) {
                 if (!allowed(t.to.group)) continue;
                 const c = {
-                    minutes: cur.c.minutes + walkMin(t.meters) + TRANSFER_BUFFER_MINUTES,
+                    minutes: cur.c.minutes + walkMin(t.meters) + (atStart ? 0 : TRANSFER_BUFFER_MINUTES),
                     fare: cur.c.fare,
-                    transfers: cur.c.transfers + 1,
+                    transfers: cur.c.transfers + (atStart ? 0 : 1),
                     km: cur.c.km
                 };
                 const key = stateKey(t.to.id, false);
@@ -163,5 +168,7 @@ export const toLegs = (steps) => {
             leg = null;
         }
     }
+    // a ride that comes back to where it started is never a real leg (and cannot be priced or booked)
+    if (legs.some((l) => l.board.id === l.alight.id)) return [];
     return legs;
 };

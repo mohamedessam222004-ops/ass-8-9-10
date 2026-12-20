@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en" data-page="dashboard">
+<head>
+<meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard – ARRIVE</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="auth.js?v=18">
+
+</script>
+<link rel="stylesheet" href="dashboard.css?v=15">
+<link rel="stylesheet" href="map-viewer.css?v=15">
+<link rel="stylesheet" href="metro-modal.css?v=15">
+<link rel="stylesheet" href="train-modal.css?v=15">
+<link rel="stylesheet" href="monorail-modal.css?v=15">
+<link rel="stylesheet" href="bus-modal.css?v=15">
+<link rel="stylesheet" href="app.css?v=18">
+<link rel="stylesheet" href="chat-widget.css?v=16">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="app-shell.css?v=15"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head>
+<body>
+<header class="top">
+  <a href="index.html" class="logo">
+    <span class="mark"></span>
+    <span><b>ARRIVE</b>
+      <small>Smarter Transport. Better Tomorrow.</small>
+    </span>
+  </a>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search for routes, stations or destinations..." aria-label="Search"></div>
+  <div class="tools">
+    <button class="bell" aria-label="Notifications"><i class="fa-solid fa-bell"></i></button>
+    <div class="user"><button aria-haspopup="true" aria-expanded="false"><span class="avatar"><i class="fa-solid fa-user"></i></span><span><span id="userName">Account</span> ▾</span></button>
+      <div class="menu"><a href="profile.html"><i class="fa-solid fa-user"></i>My Profile</a><a href="tickets.html"><i class="fa-solid fa-ticket"></i>My Tickets</a><a href="wallet.html"><i class="fa-solid fa-wallet"></i>Wallet &amp; Payments</a><a href="#" id="adminLink" hidden><i class="fa-solid fa-gauge"></i>Admin panel</a><a href="station.html" id="gateLink" hidden><i class="fa-solid fa-qrcode"></i>Station gate</a><a href="#" id="logout" class="out"><i class="fa-solid fa-right-from-bracket"></i>Sign out</a></div></div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="side" aria-label="Sidebar">
+    <a href="dashboard.html" class="active"><i class="fa-solid fa-house"></i>Home</a>
+    <a href="services.html"><i class="fa-solid fa-layer-group"></i>Services</a>
+    <a href="checkout.html"><i class="fa-solid fa-book"></i>Plan a Trip</a>
+    <a href="#" data-open-chat><i class="fa-solid fa-comments"></i>Ask the Assistant</a>
+    <a href="tickets.html"><i class="fa-solid fa-clock"></i>My Trips</a>
+    <a href="wallet.html"><i class="fa-solid fa-credit-card"></i>Wallet &amp; Payments</a>
+    <a href="profile.html"><i class="fa-solid fa-user"></i>My Profile</a>
+    <a href="station.html" id="gateSide" hidden><i class="fa-solid fa-qrcode"></i>Station Gate</a>
+    <div class="green"><h4><i>🌿</i>A Greener Tomorrow</h4>Choose public transport and help reduce carbon emissions.</div>
+  </aside>
+
+  <main>
+    <section class="hero"><p><span>Good to see you,</span> <b id="heroName">there!</b></p><h1>Your Journey,<br>Our Priority</h1><p>Plan, track and explore the best transport options across the city — all in one place.</p></section>
+    <div class="actions">
+      <a href="checkout.html" class="act primary">
+        <i class="fa-solid fa-book">
+        </i>
+        <div>
+          <b>Plan a Trip</b>
+          <span>Find the best route →</span>
+        </div>
+      </a>
+      <a href="#" data-open-chat data-chat-text="عاوز اروح العتبة" class="act">
+        <i class="fa-solid fa-comments"></i>
+        <div>
+          <b>Ask the Assistant</b>
+          <span>"عاوز اروح العتبة" →</span>
+        </div>
+      </a>
+      <a href="wallet.html" class="act"><i class="fa-solid fa-wallet"></i><div><b>Top Up Wallet</b><span id="balanceLine">Manage your balance →</span><span id="pointsLine" class="pts-line"></span></div></a>
+      <a href="tickets.html" class="act"><i class="fa-solid fa-ticket"></i><div><b>My Tickets</b><span>Your QR codes →</span></div></a>
+    </div>
+    <div class="sec-head"><h2>Nearby Services</h2>
+      <small><i class="fa-solid fa-map-pin">    
+      </i> Cairo, Egypt</small>
+      <a href="services.html" class="more">View All Services →</a>
+    </div>
+    <div class="cards">
+      <article class="card" data-name="monorail" data-open-monorail tabindex="0" role="button" aria-label="Monorail – select your route">
+        <div class="pic pic-monorail">
+        </div><div class="body">
+          <i class="ic"><i class="fa-solid fa-train-tram"></i></i>
+          <h3>Monorail</h3>
+          <p>Fast, eco-friendly and connected across key areas of the city.</p>
+          <a href="images/map-monorail.png" class="btn" data-map="monorail">View Routes →</a>
+        </div>
+      </article>
+      <article class="card" data-name="bus" data-open-bus tabindex="0" role="button" aria-label="Bus – select your route">
+        <div class="pic pic-bus"></div>
+        <div class="body">
+          <i class="ic"><i class="fa-solid fa-bus-simple"></i></i>
+          <h3>Bus</h3>
+          <p>Extensive coverage, frequent service and comfortable rides.</p>
+        <a href="images/map-bus.png" class="btn" data-map="bus">View Routes →</a>
+      </div>
+    </article>
+      <article class="card" data-name="metro" data-open-metro tabindex="0" role="button" aria-label="Metro – select your route">
+        <div class="pic pic-metro"></div>
+        <div class="body">
+          <i class="ic"><i class="fa-solid fa-train-subway"></i></i>
+          <h3>Metro</h3>
+          <p>Quick, safe and reliable. The metro gets you to your destination faster.</p>
+          <a href="images/map-metro.png" class="btn" data-map="metro">View Routes →</a>
+        </div>
+      </article>
+      <article class="card" data-name="trains train" data-open-train tabindex="0" role="button" aria-label="Trains – select your journey">
+        <div class="pic pic-train"></div>
+        <div class="body">
+          <i class="ic"><i class="fa-solid fa-train"></i></i>
+          <h3>Trains</h3>
+          <p>Longer distances, more possibilities. Comfortable, fast and efficient.</p>
+          <a href="images/map-train.png" class="btn" data-map="train">View Routes →</a>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <aside class="right" aria-label="Trip tools">
+    <section class="panel">
+      <i class="fa-solid fa-map"></i>
+      <h3> Live Map <a href="services.html">View Full Map →</a></h3>
+      <div class="map">
+       <svg viewBox="0 0 340 170" role="img" aria-label="Live transport map">
+        <rect width="340" height="170" fill="#e0e7ff"/>
+        <g stroke="#fff" stroke-width="3" fill="none" opacity=".8">
+          <path d="M0 40H340M0 95H340M0 140H340M60 0V170M150 0V170M250 0V170"/></g>
+        <g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M40 0V70L20 90 60 160" stroke="#6366f1"/>
+          <path d="M0 75H90L110 60 240 100 340 80" stroke="#8b5cf6"/>
+          <path d="M120 170L170 120 210 110 260 60 300 30" stroke="#f5a524"/>
+          <path d="M200 0L210 60 235 120 300 130 340 150" stroke="#1fa971"/></g>
+        <path d="M105 52c-7-9-10-13-10-18a10 10 0 0 1 20 0c0 5-3 9-10 18z" fill="#6366f1" stroke="#fff" stroke-width="2"/>
+        <circle cx="105" cy="34" r="4" fill="#fff"/>
+       </svg>
+      <div class="zoom">
+        <button data-z="+" aria-label="Zoom in">+</button><button data-z="-" aria-label="Zoom out">−</button></div></div>
+      <div class="legend"><span><i class="c-blue"></i>Metro</span><span><i class="c-green"></i>Bus</span><span><i class="c-purple"></i>Monorail</span><span><i class="c-orange"></i>Train</span></div></section>
+    <section class="panel"><i class="fa-solid fa-clock"></i><h3> My Upcoming Trips <a href="tickets.html">View All →</a></h3>
+      <div id="upcoming"><p class="dash-note">Loading…</p></div></section>
+    <section class="panel"><i class="fa-solid fa-star"></i><h3> Saved Places</h3>
+      <div id="favorites"><p class="dash-note">Loading…</p></div>
+      <form id="favForm" class="fav-form" novalidate><input name="label" maxlength="40" placeholder="Name (Home, Work…)" aria-label="Place name"><input name="station" list="favList" placeholder="Station" aria-label="Station"><datalist id="favList"></datalist><button type="submit" aria-label="Save place">＋</button></form></section>
+  </aside>
+</div>
+
+<footer class="foot">
+  <a href="index.html" class="logo"><span class="mark"></span>
+  <span>
+    <b>ARRIVE</b>
+    <small>Smarter Transport. Better Tomorrow.</small>
+  </span>
+</a>
+  <span>© 2026 ARRIVE. All rights reserved.</span></footer>
+<div class="mm-overlay" id="metroModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="mmTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head">
+      <div class="mm-icon" aria-hidden="true">🚇</div>
+      <div><h2 id="mmTitle">Metro</h2><p>Select your route</p></div>
+    </div>
+    <form id="mmForm" novalidate>
+      <span class="lbl">📍 From Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="mm-overlay" id="trainModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head"><div class="mm-icon" aria-hidden="true">🚆</div><div><h2 id="tmTitle">Trains</h2><p>Select your journey</p></div></div>
+    <form id="tmForm" novalidate>
+      <span class="lbl">🎫 Train Category</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select train category</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 From Station</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Search trips →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="mm-overlay" id="monorailModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="mnTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head">
+      <div class="mm-icon" aria-hidden="true">🚝</div>
+      <div><h2 id="mnTitle">Monorail</h2><p>Select your route</p></div>
+    </div>
+    <form id="mnForm" novalidate>
+      <span class="lbl">📍 From Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="mm-overlay" id="busModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="bsTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head"><div class="mm-icon" aria-hidden="true">🚌</div><div><h2 id="bsTitle">Bus</h2><p>Select your route</p></div></div>
+    <form id="bsForm" novalidate>
+      <span class="lbl">🚌 Bus Type</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select bus type</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 From Stop</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure stop</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Stop</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival stop</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="toast" role="status" aria-live="polite"></div>
+<script src="tickets-core.js?v=15"></script>
+<script src="app-shell.js?v=17"></script><script src="dashboard.js?v=16"></script>
+<script src="service-modal.js?v=17"></script><script src="map-viewer.js?v=15"></script><script src="chat-widget.js?v=19"></script>
+<script src="motion.js?v=15"></script></body>
+</html>

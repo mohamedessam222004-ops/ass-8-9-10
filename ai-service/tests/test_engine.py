@@ -21,6 +21,7 @@ def test_network_loaded_from_teammate_db(net):
 
 
 def test_one_way_edges_are_respected():
+    # pgRouting convention: reverse_cost = -1 means no travel in the reverse direction
     from app.graph import Network
     nodes = [{"id": i, "station_id": None, "name_en": n, "transport_type": "metro"} for i, n in ((1, "A"), (2, "B"), (3, "C"))]
     routes = [{"id": 1, "name_en": "L1", "name_ar": "x", "transport_type": "metro", "base_fare": "0"}]
@@ -28,9 +29,9 @@ def test_one_way_edges_are_respected():
                                "distance_meters": 1000, "travel_time_seconds": 100, "congestion_factor": 1,
                                "reverse_cost": rc, "x1": 31.0, "y1": 30.0, "x2": 31.1, "y2": 30.1}
     net = Network.from_rows(nodes, [row(1, 1, 2, -1), row(2, 2, 3, 120)], routes)
-    assert [e.dst for e in net.adj[1]] == [2]
-    assert not any(e.dst == 1 for e in net.adj[2])
-    assert {e.dst for e in net.adj[3]} == {2} and net.adj[3][0].time_s == 120
+    assert [e.dst for e in net.adj[1]] == [2]                       # A->B only
+    assert not any(e.dst == 1 for e in net.adj[2])                  # no B->A
+    assert {e.dst for e in net.adj[3]} == {2} and net.adj[3][0].time_s == 120   # reverse_cost used as reverse time
 
 
 def test_every_candidate_is_a_connected_valid_journey(net):
@@ -41,7 +42,7 @@ def test_every_candidate_is_a_connected_valid_journey(net):
         for c in cands:
             moves = [l for l in c["legs"] if l["kind"] != "walk"]
             for x, y in zip(moves, moves[1:]):
-                assert x["to_node"] == y["from_node"]
+                assert x["to_node"] == y["from_node"]                  # legs are connected
             for l in moves:
                 assert l["from_node"] in net.nodes and l["to_node"] in net.nodes
             assert abs(c["total_minutes"] - sum(l["minutes"] for l in c["legs"])) < 0.2
@@ -64,7 +65,7 @@ def test_preferences_change_the_recommendation(net):
 def test_hard_limits_filter_then_warn(net):
     cands = candidates(net, "Helwan", "Juhayna")
     ranked, _, warn = rank([dict(c) for c in cands], Preferences(max_transfers=0))
-    assert warn and ranked[0]["violations"]
+    assert warn and ranked[0]["violations"]            # nothing satisfies 0 transfers -> warned, not crashed
 
 
 def test_peak_hour_slows_only_road_modes(net):
@@ -78,8 +79,8 @@ def test_peak_hour_slows_only_road_modes(net):
 
 def test_far_point_gets_road_access_leg_with_placeholder_fare(net):
     from app.route_engine import snap_place
-    near = snap_place(net, None, 29.8497, 31.3345)
-    far = snap_place(net, None, 30.00, 31.55)
+    near = snap_place(net, None, 29.8497, 31.3345)          # ~ next to Helwan metro
+    far = snap_place(net, None, 30.00, 31.55)                # tens of km from any station?
     assert near[0].mode == "walk" and near[0].fare == 0
     assert all(a.mode == "road" and a.fare > 0 and a.seconds > 300 for a in far if a.km > 0.8)
 
@@ -89,4 +90,3 @@ def test_every_ride_has_a_path_for_the_map(net):
         for l in c["legs"]:
             if l["kind"] in ("ride", "transfer"):
                 assert len(l["path"]) >= 2 and all(len(p) == 2 for p in l["path"])
-

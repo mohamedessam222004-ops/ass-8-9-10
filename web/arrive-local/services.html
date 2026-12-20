@@ -1,0 +1,80 @@
+<!DOCTYPE html><html lang=en><head><title>Services – ARRIVE</title><meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css?v=15"><link rel="stylesheet" href="metro-modal.css?v=15"><link rel="stylesheet" href="train-modal.css?v=15"><link rel="stylesheet" href="monorail-modal.css?v=15"><link rel="stylesheet" href="bus-modal.css?v=15"><link rel="stylesheet" href="map-viewer.css?v=15"><link rel="stylesheet" href="app.css?v=18"><link rel="stylesheet" href="chat-widget.css?v=16"><script src="auth.js?v=18"></script><link rel="stylesheet" href="app-shell.css?v=15"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head><body class=sv>
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html" class="">Home</a></li><li><a href="index.html#about">About</a></li><li><a href="services.html" class="active">Services</a></li><li><a href="index.html#features">Features</a></li><li><a href="#contact">Contact</a></li></ul></nav>
+<a href="signin.html" class="btn cta">Get Started →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<section class="sv-hero"><div class="wrap"><span class="eyebrow">OUR SERVICES</span><h1>Multiple Transport Options.<br>One Smart System.</h1><p>ARRIVE brings together different modes of transportation to give you a faster, easier and more connected journey across the city.</p></div></section>
+<div class="wrap cards">
+<article class="card" data-open-monorail tabindex="0" role="button" aria-label="Monorail – select your route"><div class="pic pic-monorail"></div><div class="body"><i class="ic fa-solid fa-train-tram"></i><h3>Monorail</h3><p>Fast, comfortable and eco-friendly travel above the traffic. Our monorail connects key areas of the city with speed and reliability.</p><a href="images/map-monorail.svg" class="link" data-map="monorail">View Routes →</a></div></article>
+<article class="card" data-open-bus tabindex="0" role="button" aria-label="Bus – select your route"><div class="pic pic-bus"></div><div class="body"><i class="ic fa-solid fa-bus-simple"></i><h3>Bus</h3><p>Extensive coverage, frequent service and comfortable rides. Our bus network keeps you connected to every corner of the city.</p><a href="images/map-bus.svg" class="link" data-map="bus">View Routes →</a></div></article>
+<article class="card" data-open-metro tabindex="0" role="button" aria-label="Metro – select your route"><div class="pic pic-metro"></div><div class="body"><i class="ic fa-solid fa-train-subway"></i><h3>Metro</h3><p>Quick, safe and reliable. The metro gets you to your destination faster, with less crowding and greater convenience.</p><a href="images/map-metro.svg" class="link" data-map="metro">View Routes →</a></div></article>
+<article class="card" data-open-train tabindex="0" role="button" aria-label="Trains – select your journey"><div class="pic pic-train"></div><div class="body"><i class="ic fa-solid fa-train"></i><h3>Trains</h3><p>Longer distances, more possibilities. Our train services offer comfort, space and efficiency for regional and intercity travel.</p><a href="images/map-train.svg" class="link" data-map="train">View Routes →</a></div></article></div>
+<section class="perks"><div class="wrap grid4">
+<div class="perk"><i>🌿</i><div><b>Sustainable Transport</b><span>Cleaner cities, healthier lives.</span></div></div>
+<div class="perk"><i>🛡️</i><div><b>Safe &amp; Reliable</b><span>Your safety is our priority.</span></div></div>
+<div class="perk"><i>🔗</i><div><b>Better Connectivity</b><span>More routes, more opportunities.</span></div></div>
+<div class="perk"><i>🕒</i><div><b>Save Time</b><span>Get there faster, live better.</span></div></div></div></section>
+
+<div class="mm-overlay" id="metroModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="mmTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head">
+      <div class="mm-icon" aria-hidden="true">🚇</div>
+      <div><h2 id="mmTitle">Metro</h2><p>Select your route</p></div>
+    </div>
+    <form id="mmForm" novalidate>
+      <span class="lbl">📍 From Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+
+<div class="mm-overlay" id="trainModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head"><div class="mm-icon" aria-hidden="true">🚆</div><div><h2 id="tmTitle">Trains</h2><p>Select your journey</p></div></div>
+    <form id="tmForm" novalidate>
+      <span class="lbl">🎫 Train Category</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select train category</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 From Station</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Search trips →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="mm-overlay" id="monorailModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="mnTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head">
+      <div class="mm-icon" aria-hidden="true">🚝</div>
+      <div><h2 id="mnTitle">Monorail</h2><p>Select your route</p></div>
+    </div>
+    <form id="mnForm" novalidate>
+      <span class="lbl">📍 From Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Station</span>
+      <div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival station</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<div class="mm-overlay" id="busModal" aria-hidden="true">
+  <div class="mm" role="dialog" aria-modal="true" aria-labelledby="bsTitle">
+    <button class="mm-close" type="button" aria-label="Close">×</button>
+    <div class="mm-head"><div class="mm-icon" aria-hidden="true">🚌</div><div><h2 id="bsTitle">Bus</h2><p>Select your route</p></div></div>
+    <form id="bsForm" novalidate>
+      <span class="lbl">🚌 Bus Type</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select bus type</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 From Stop</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select departure stop</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <span class="lbl">📍 To Stop</span><div class="dd"><button type="button" class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span>Select arrival stop</span><i>▼</i></button><ul class="dd-list" role="listbox"></ul></div>
+      <button class="mm-find" type="submit">Continue →</button>
+      <p class="mm-result" role="status"></p>
+    </form>
+  </div>
+</div>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<span>© 2026 ARRIVE. All rights reserved.</span></div></footer><script src="app-shell.js?v=17"></script><script src="script.js?v=15"></script>
+<script src="service-modal.js?v=17"></script><script src="map-viewer.js?v=15"></script><script src="chat-widget.js?v=19"></script><script src="motion.js?v=15"></script></body></html>

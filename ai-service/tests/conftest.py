@@ -21,4 +21,3 @@ def client(net):
     from app.main import app
     with TestClient(app) as c:
         yield c
-

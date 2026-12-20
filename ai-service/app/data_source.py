@@ -1,3 +1,4 @@
+"""Loads the network either from the .backup file or from a live PostgreSQL database."""
 from . import config
 from .graph import Network
 
@@ -29,4 +30,3 @@ def load_network() -> Network:
     if config.GRAPH_SOURCE == "postgres":
         return _from_postgres(config.DATABASE_URL)
     return _from_backup(config.BACKUP_PATH)
-

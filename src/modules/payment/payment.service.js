@@ -1,4 +1,5 @@
 import { Op, fn, col } from "sequelize";
+import { assertProfileComplete } from "../user/profile.service.js";
 import { sequelize } from "../../db/connection.db.js";
 import { bookingmodel, passengermodel, paymentmodel } from "../../db/model/index.js";
 import {
@@ -28,6 +29,7 @@ const reject = (reason, extra = {}) =>
     paymentRequiredExeption(`Payment rejected: ${reason}`, { isses: { reason, ...extra } });
 
 export const payBooking = async (user, bookingId, body = {}) => {
+    await assertProfileComplete(user);
     if (!isUuid(bookingId)) throw BadRequestExeption("invalid booking id");
 
     const { source, paymentMethodId } = body ?? {};

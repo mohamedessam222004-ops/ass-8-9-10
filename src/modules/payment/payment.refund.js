@@ -17,8 +17,9 @@ export const refundApprovedPayment = async ({ bookingId, transaction }) => {
     if (!payment || payment.status !== PaymentStatusEnum.APPROVED) return null;
 
     const cents = toCents(payment.amount);
+    let wallet = null;
     if (cents > 0) {
-        const wallet = await getOrCreateWallet(payment.userId, { transaction, lock: true });
+        wallet = await getOrCreateWallet(payment.userId, { transaction, lock: true });
         await applyWalletChange({
             wallet,
             type: WalletTransactionTypeEnum.CREDIT,
@@ -39,5 +40,7 @@ export const refundApprovedPayment = async ({ bookingId, transaction }) => {
         { where: { paymentId: payment.id }, transaction }
     );
 
+    // الرصيد بعد الاسترداد (عشان الواجهة تعرضه على طول)
+    payment.walletBalance = wallet ? Number(wallet.balance) : null;
     return payment;
 };

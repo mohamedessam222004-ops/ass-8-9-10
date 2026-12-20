@@ -1,0 +1,59 @@
+<!DOCTYPE html><html lang="en" data-page="download"><head><meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Download the app – ARRIVE</title><meta name="description" content="Download the ARRIVE app for Android."><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><script src="auth.js?v=18"></script><link rel="stylesheet" href="style.css?v=15"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"><link rel="stylesheet" href="download.css?v=15"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head><body>
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html">Home</a></li><li><a href="services.html">Services</a></li><li><a href="download.html" class="active">Get the app</a></li><li><a href="#contact">Contact</a></li></ul></nav>
+<a href="signin.html" class="btn cta">Get Started →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+
+<main class="dl-main">
+<div class="wrap dl-hero">
+  <div class="dl-copy">
+    <span class="dl-badge"><i class="fa-brands fa-android"></i> ANDROID APP</span>
+    <h1>ARRIVE in your pocket</h1>
+    <p class="lead">Plan trips, pay from your wallet, keep your QR tickets and get notified about every booking — all from your phone.</p>
+    <a class="dl-btn" id="dlBtn" href="download/ARRIVE.apk" download="ARRIVE.apk"><i class="fa-solid fa-download"></i><span><small>Download for</small><b>Android</b></span></a>
+    <p class="dl-meta" id="dlMeta">Version 1.3 · 14 MB · Android 7 or newer</p>
+    <p class="dl-ios"><i class="fa-brands fa-apple"></i> On iPhone? Use ARRIVE in Safari: <a href="signin.html">open the website</a>. It has everything the app has.</p>
+  </div>
+  <aside class="dl-qr-card" id="qrCard">
+    <div class="dl-qr" id="qr" aria-label="QR code to this page"></div>
+    <b>Scan with your phone</b>
+    <span>Opens this page on your phone so you can download the app there.</span>
+  </aside>
+</div>
+
+<section class="wrap dl-steps">
+  <h2>How to install</h2>
+  <ol>
+    <li><i class="fa-solid fa-download"></i><div><b>Download the file</b><span>Tap “Download for Android”. The file is called ARRIVE.apk.</span></div></li>
+    <li><i class="fa-solid fa-folder-open"></i><div><b>Open it</b><span>From the download notification, or from the Files app → Downloads.</span></div></li>
+    <li><i class="fa-solid fa-toggle-on"></i><div><b>Allow this source</b><span>If Android asks, tap Settings and turn on “Allow from this source”, then go back.</span></div></li>
+    <li><i class="fa-solid fa-shield-halved"></i><div><b>Install</b><span>Tap Install. If Google Play Protect warns about an unknown app, tap “More details” → “Install anyway”.</span></div></li>
+  </ol>
+  <p class="dl-note">Already have ARRIVE? Install the new file over it: your account stays signed in. Sign in with your email and password (Google sign-in works on the website only).</p>
+  <p class="dl-hash">SHA-256: <code id="dlHash" data-no-i18n>22b2c48b00ef169c912af5d871cdddcf271b6e0790ada3e0ff1994a7dbf61ecd</code></p>
+</section>
+</main>
+
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<span>© 2026 ARRIVE. All rights reserved.</span></div></footer>
+<script src="script.js?v=15"></script><script src="qrcode.js?v=15"></script>
+<script>
+// QR to this page (scan it from a computer screen), and the real file size / date from the server
+(() => {
+  const page = location.origin + location.pathname;
+  try { const q = qrcode(0, 'M'); q.addData(page); q.make(); document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+  catch { document.getElementById('qrCard').hidden = true; }
+  // on a phone the QR is not needed
+  if (matchMedia('(pointer: coarse)').matches && innerWidth < 700) document.getElementById('qrCard').hidden = true;
+  fetch('download/ARRIVE.apk', { method: 'HEAD', cache: 'no-store' }).then(r => {
+    if (!r.ok) return;
+    const mb = Math.round(Number(r.headers.get('content-length')) / 1048576);
+    const d = r.headers.get('last-modified') ? new Date(r.headers.get('last-modified')) : null;
+    const AR = window.ArrivePrefs?.lang === 'ar';
+    const date = d ? d.toLocaleDateString(window.ArrivePrefs?.locale || 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    document.getElementById('dlMeta').textContent = AR
+      ? `الإصدار 1.3 · ${mb} ميجا${date ? ' · اتحدث ' + date : ''} · أندرويد 7 أو أحدث`
+      : `Version 1.3 · ${mb} MB${date ? ' · Updated ' + date : ''} · Android 7 or newer`;
+  }).catch(() => {});
+})();
+</script>
+<script src="motion.js?v=15"></script></body></html>

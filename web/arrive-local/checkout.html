@@ -1,0 +1,81 @@
+<!DOCTYPE html><html lang="en" data-page="checkout"><head><meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plan &amp; Buy Ticket – ARRIVE</title><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><script src="auth.js?v=18"></script><link rel="stylesheet" href="style.css?v=15"><link rel="stylesheet" href="pay.css?v=15"><link rel="stylesheet" href="app.css?v=18"><link rel="stylesheet" href="chat-widget.css?v=16"><link rel="stylesheet" href="app-shell.css?v=15"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head><body class="si">
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html">Home</a></li><li><a href="services.html">Services</a></li><li><a href="checkout.html" class="active">Plan a Trip</a></li><li><a href="tickets.html">My Tickets</a></li><li><a href="wallet.html">Wallet</a></li></ul></nav>
+<a href="dashboard.html" class="btn cta">Dashboard →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<main class="pay-main"><div class="wrap">
+<h1 id="pageTitle">Plan your trip</h1><p class="lead" id="pageLead">Metro, monorail, light rail, BRT and trains in one ticket. One QR code for the whole journey.</p>
+<div class="alert" id="alert" role="status" aria-live="polite" hidden></div>
+<div class="grid2">
+<div>
+<form id="tripForm" class="panel-w" novalidate>
+<h2>1. Where are you going?</h2>
+<div class="place-row">
+  <label class="fld" data-f="from">From<span class="with-btn"><input name="from" list="fromList" autocomplete="off" placeholder="Station or place, e.g. Helwan or حلوان"><button type="button" class="mini" id="locate" title="Use my location (live)" aria-label="Use my location (live)"><i class="fa-solid fa-location-crosshairs"></i></button><button type="button" class="mini" data-find="from" title="Search any place by name" aria-label="Search any place by name"><i class="fa-solid fa-magnifying-glass-location"></i></button></span><span class="msg"></span></label>
+  <button type="button" class="swap" id="swap" title="Swap" aria-label="Swap from and to"><i class="fa-solid fa-arrow-right-arrow-left fa-rotate-90"></i></button>
+  <label class="fld" data-f="to">To<span class="with-btn"><input name="to" list="toList" autocomplete="off" placeholder="Station or place, e.g. Attaba or مول مصر"><button type="button" class="mini" data-find="to" title="Search any place by name" aria-label="Search any place by name"><i class="fa-solid fa-magnifying-glass-location"></i></button></span><span class="msg"></span></label>
+</div>
+<div class="place-results" id="placeResults" hidden></div>
+<div class="trip-map-wrap">
+  <div class="map-pick"><span>Tap the map to set:</span><button type="button" data-pick="from">Start A</button><button type="button" data-pick="to" class="on">Destination B</button></div>
+  <div id="tripMap" class="trip-map" role="application" aria-label="Map of Egypt"></div>
+  <p class="note" id="liveNote" hidden>● Live location is on: routes refresh automatically as you move.</p>
+</div>
+<datalist id="fromList"></datalist><datalist id="toList"></datalist>
+<div class="two">
+  <label class="fld">When<select name="when"><option value="now">Leave now</option><option value="later">Choose a time…</option></select></label>
+  <label class="fld">Route priority<select name="pref"><option value="fastest">⏱ Fastest</option><option value="cheapest">💰 Cheapest</option><option value="fewest_transfers">🔄 Fewest transfers</option></select></label>
+</div>
+<label class="fld" id="timeRow" hidden>Departure time<input type="datetime-local" name="departAt"></label>
+<label class="check"><input type="checkbox" name="ai" checked> Smart ranking by the ARRIVE AI (falls back to the standard planner if it is offline)</label>
+<button class="btn pay" type="submit" id="findBtn">Find routes</button>
+</form>
+
+<section class="panel-w" id="optionsPanel" hidden>
+<h2>2. Choose a route</h2>
+<p class="note" id="optionsNote"></p>
+<div id="options" class="options" role="radiogroup" aria-label="Routes"></div>
+</section>
+
+<form id="payForm" class="panel-w" novalidate hidden>
+<h2>3. Payment method</h2>
+<div class="methods four">
+  <label class="method on"><input type="radio" name="method" value="wallet" checked><span>👛</span><span class="mtxt">ARRIVE wallet<small id="walletBal">…</small></span></label>
+  <label class="method" id="savedOpt" hidden><input type="radio" name="method" value="saved"><span>⭐</span><span class="mtxt">Saved method</span></label>
+  <label class="method"><input type="radio" name="method" value="card"><span>💳</span><span class="mtxt">New card</span></label>
+  <label class="method"><input type="radio" name="method" value="mwallet"><span>📱</span><span class="mtxt">Mobile wallet</span></label>
+</div>
+<div id="walletFields"><p class="note" id="walletNote">The fare is taken from your ARRIVE wallet balance. <a class="link" href="wallet.html">Top up wallet</a></p></div>
+<div id="savedFields" hidden><label class="fld">Saved payment method<select name="savedId"></select></label></div>
+<div id="cardFields" hidden>
+<label class="fld" data-f="name">Name on card<input name="name" autocomplete="cc-name" placeholder="Omar Maher"><span class="msg"></span></label>
+<label class="fld" data-f="number">Card number<input name="number" inputmode="numeric" autocomplete="cc-number" placeholder="0000 0000 0000 0000" maxlength="23"><span class="msg"></span></label>
+<div class="two"><label class="fld" data-f="expiry">Expiry<input name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5"><span class="msg"></span></label><label class="fld" data-f="cvc">Security code<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" type="password"><span class="msg"></span></label></div>
+</div>
+<div id="mwalletFields" hidden>
+<label class="fld" data-f="provider">Wallet<select name="provider"><option value="">Choose your wallet</option><option value="vodafone_cash">Vodafone Cash</option><option value="orange_cash">Orange Cash</option><option value="etisalat_cash">e&amp; money</option><option value="we_pay">WE Pay</option><option value="instapay">InstaPay</option></select><span class="msg"></span></label>
+<label class="fld" data-f="phone">Mobile number<input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" maxlength="11"><span class="msg"></span></label>
+</div>
+<button class="btn pay" type="submit" id="payBtn" disabled>Choose a route first</button>
+<p class="note">🔒 Card details are turned into a secure token in your browser. ARRIVE's server only receives the token and saves the card type and last 4 digits, never the full number or the security code.</p>
+</form>
+</div>
+
+<aside class="panel-w sticky"><h2>Order summary</h2>
+<div id="summaryEmpty" class="note">Search for a route and pick one to see the fare.</div>
+<div id="summary" hidden>
+<div class="route-line"><span id="sumFrom"></span><i>➜</i><span id="sumTo"></span></div>
+<ol class="sum-legs" id="sumLegs"></ol>
+<div class="sum-row"><span>Departure</span><b id="sumDep"></b></div>
+<div class="sum-row"><span>Arrival</span><b id="sumArr"></b></div>
+<div class="sum-row"><span>Transfers</span><b id="sumTransfers"></b></div>
+<div class="sum-row sum-total"><span>Total</span><b id="sumTotal"></b></div>
+<p class="note" id="holdNote" hidden></p>
+<p class="note">One QR code for the whole trip: scan it at the entry gate of your first station and at the exit gate of your final station (no scan when you change lines). It opens 30 minutes before your first departure.</p>
+</div>
+<p class="note">Prefer to chat? <button type="button" class="link-btn" data-open-chat>Ask the ARRIVE assistant 💬</button></p>
+</aside>
+</div>
+</div></main>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<span>© 2026 ARRIVE. All rights reserved.</span></div></footer>
+<script src="app-shell.js?v=17"></script><script src="script.js?v=15"></script><script src="gateway.js?v=15"></script><script src="tickets-core.js?v=15"></script><script src="checkout.js?v=18"></script><script src="chat-widget.js?v=19"></script><script src="motion.js?v=15"></script></body></html>

@@ -1,3 +1,4 @@
+"""Prints a recommendation for a few user types. Run with the service up:  python scripts/demo.py"""
 import json, urllib.request
 URL = "http://localhost:8000/recommend"
 USERS = {
@@ -11,4 +12,3 @@ for who, prefs in USERS.items():
     top = json.load(urllib.request.urlopen(req))["routes"][0]
     print(f"{who}: {top['total_minutes']} min, {top['fare_egp']} EGP, {top['transfers']} transfers, {top['modes']}")
     print("  ", top["explanation_en"])
-

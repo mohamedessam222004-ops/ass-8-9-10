@@ -1,4 +1,6 @@
+import { adminLogin } from "./lib/admin-login.mjs";
 import pg from "pg";
+import { completeProfile } from "./test-profile.mjs";
 
 const B = process.env.BASE_URL ?? "http://localhost:3000";
 const DB = process.env.db_uri ?? process.env.DB_URI;
@@ -18,11 +20,14 @@ await db.connect();
 const make = async (n) => {
     const email = `${n}${Date.now()}${Math.floor(Math.random() * 1e4)}@qr.com`;
     await api("POST", "/auth/signup", { email, password: "Pass12345", username: `User${n} Qr`, phone: "01000000000" });
-    return { email, token: (await api("POST", "/auth/login", { email, password: "Pass12345" })).d.access_token };
+    const token = (await api("POST", "/auth/login", { email, password: "Pass12345" })).d.access_token;
+    await completeProfile(B, token);
+    return { email, token };
 };
 const a = await make("a"), b = await make("b"), adm = await make("adm");
 await db.query("UPDATE users SET role = 1 WHERE email = $1", [adm.email]);
-adm.token = (await api("POST", "/auth/login", { email: adm.email, password: "Pass12345" })).d.access_token;
+// الأدمن بيدخل من admin-api بالباسورد + كود الموبايل (TOTP)
+adm.token = (await adminLogin(adm.email, "Pass12345")).access_token;
 
 const stations = (await api("GET", "/booking/stations?limit=200", null, a.token)).d;
 const lineName = (s) => `${s}.mode || ' - ' || ${s}.line || CASE WHEN ${s}.branch <> '' THEN ' - ' || ${s}.branch ELSE '' END`;

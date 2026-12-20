@@ -2,9 +2,9 @@ import { sequelize } from "../../db/connection.db.js";
 import { chatconversationmodel, chatfeedbackmodel, chatmessagemodel, favoritelocationmodel } from "../../db/model/index.js";
 import { BadRequestExeption, NotfoundExeption } from "../../common/exceptions/error.exceptions.js";
 import { isUuid } from "../../common/utils/validators.js";
-import { BOOKING_HOLD_MINUTES } from "../config.js";
-import { loadNetwork } from "../journey/network.js";
-import { recommendJourneys } from "../journey/ai.service.js";
+import { BOOKING_HOLD_MINUTES, JOURNEY_WALK_SPEED_M_MIN } from "../config.js";
+import { haversine, loadNetwork } from "../journey/network.js";
+import { lineNames, recommendJourneys } from "../journey/ai.service.js";
 import { bookJourney, searchJourneys } from "../journey/journey.service.js";
 import { getPassByBooking, listMyPasses } from "../journey/pass.service.js";
 import { payBooking } from "../payment/payment.service.js";
@@ -12,6 +12,10 @@ import { getWallet } from "../payment/wallet.service.js";
 import { listPaymentMethods } from "../payment/paymentMethod.service.js";
 import { cancelBooking, listBookings } from "../booking/booking.service.js";
 import { favoriteAsPlace } from "../user/favorite.service.js";
+import { aiEnabled, respondWithAgent } from "./chat.ai.js";
+import { helpTopic } from "./chat.knowledge.js";
+import { geocode, reverseGeocode } from "./geocoder.js";
+import { conversationalFallback, greetingReply, smallTalk } from "./chat.smalltalk.js";
 import {
     assignPlaces,
     detectIntents,
@@ -85,13 +89,71 @@ const stationNames = (network) => {
 const placeLabel = (lang, network, place) => {
     if (!place) return "";
     if (place.kind === "here") return tr(lang, "مكانك الحالي", "your location");
-    if (place.kind === "favorite") return place.name;
+    if (place.kind === "favorite" || place.kind === "point") return place.name;
     return lang === "en" ? place.name : stationNames(network).get(place.name) ?? place.name;
 };
 
 const legName = (lang, leg) => (lang === "en" ? leg.name : leg.nameAr || leg.name);
 
-const describeOption = (lang, o, n) => {
+// خطوات الرحلة زي تطبيق الخرايط: امشي لمحطة كذا، اركب الخط الفلاني اتجاه كذا، انزل في كذا، غيّر، ...
+const stepName = (lang, p) => (p ? (lang === "en" ? p.name : p.nameAr || p.name) : "");
+const distText = (lang, m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} ${tr(lang, "كم", "km")}` : `${Math.max(10, Math.round(m / 10) * 10)} ${tr(lang, "متر", "m")}`);
+// العدد بالعربي: دقيقة واحدة، دقيقتين، 3 دقايق، 11 دقيقة
+const arCount = (n, [one, two, few, many]) => (n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`);
+const minutesText = (lang, n) => (lang === "en" ? `${n} min` : arCount(n, ["دقيقة", "دقيقتين", "دقايق", "دقيقة"]));
+const stopsText = (lang, n) => (lang === "en" ? `${n} stop${n === 1 ? "" : "s"}` : arCount(n, ["محطة واحدة", "محطتين", "محطات", "محطة"]));
+const lineText = (lang, s) => s.lineName?.[lang === "en" ? "en" : "ar"] ?? s.line ?? "";
+const directionLines = (lang, d) => d.steps.map((s) => {
+    const b = tr(lang, "•", "-");
+    if (s.type === "arrive") return `   ${b} ${clock(s.at)}  ${tr(lang, `توصل ${stepName(lang, s.to)}`, `arrive at ${stepName(lang, s.to)}`)}`;
+    const at = `   ${b} ${clock(s.startAt)}  `;
+    const took = s.minutes ? ` (${minutesText(lang, s.minutes)}${s.meters ? tr(lang, "، ", ", ") + distText(lang, s.meters) : ""}` : "";
+    if (s.type === "walk" || s.type === "road") {
+        const where = s.toStation ? tr(lang, `محطة ${stepName(lang, s.to)}`, `${stepName(lang, s.to)} station`) : stepName(lang, s.to);
+        const how = s.type === "walk" ? tr(lang, `امشي لحد ${where}`, `walk to ${where}`) : tr(lang, `اركب تاكسي أو ميكروباص لحد ${where}`, `take a taxi or microbus to ${where}`);
+        const fare = s.type === "road" && s.fareEstimate ? tr(lang, `، حوالي ${Math.round(s.fareEstimate)} جنيه تقديري`, `, about EGP ${Math.round(s.fareEstimate)} estimated`) : "";
+        return `${at}${how}${took}${took ? fare + ")" : ""}`;
+    }
+    if (s.type === "transfer") {
+        const same = stepName(lang, s.from) === stepName(lang, s.to);
+        const what = same
+            ? tr(lang, `غيّر الخط في ${stepName(lang, s.from)}`, `change lines at ${stepName(lang, s.from)}`)
+            : tr(lang, `امشي من ${stepName(lang, s.from)} لحد ${stepName(lang, s.to)} عشان تغيّر`, `walk from ${stepName(lang, s.from)} to ${stepName(lang, s.to)} to change`);
+        return `${at}${what}${took}${took ? ")" : ""}`;
+    }
+    const mode = lang === "en" ? s.mode : MODE_AR[s.mode] ?? s.mode;
+    const toward = s.toward ? tr(lang, ` اتجاه ${stepName(lang, s.toward)}`, ` toward ${stepName(lang, s.toward)}`) : "";
+    return `${at}${tr(lang,
+        `اركب ${mode} ${lineText(lang, s)}${toward} من ${stepName(lang, s.board)}، ${stopsText(lang, s.stops)}، وانزل في ${stepName(lang, s.alight)} الساعة ${clock(s.endAt)}`,
+        `take the ${mode} ${lineText(lang, s)}${toward} from ${stepName(lang, s.board)}, ride ${stopsText(lang, s.stops)}, get off at ${stepName(lang, s.alight)} at ${clock(s.endAt)}`)}`;
+});
+
+// "مترو الخط الأول لحد السادات ← مترو الخط التاني لحد جامعة القاهرة" (one line per alternative)
+const routeLine = (lang, o, network) => {
+    const rides = o.directions?.steps?.filter((st) => st.type === "ride" || st.type === "road");
+    const arrow = tr(lang, " ← ", " → ");
+    if (rides?.length) {
+        return rides.map((st) => (st.type === "road"
+            ? tr(lang, `تاكسي/ميكروباص لحد ${stepName(lang, st.to)}`, `taxi/microbus to ${stepName(lang, st.to)}`)
+            : tr(lang,
+                `${MODE_AR[st.mode] ?? st.mode} ${lineText(lang, st)} لحد ${stepName(lang, st.alight)}`,
+                `${st.mode} ${lineText(lang, st)} to ${stepName(lang, st.alight)}`))).join(arrow);
+    }
+    return (o.legs ?? []).map((l) => tr(lang, `${MODE_AR[l.transportType] ?? l.transportType} لحد ${legName(lang, l.to)}`, `${l.transportType} to ${legName(lang, l.to)}`)).join(arrow);
+};
+const transfersText = (lang, n) => (n === 0 ? tr(lang, "من غير تحويل", "no transfers") : tr(lang, n === 1 ? "تحويلة واحدة" : `${n} تحويلات`, `${n} transfer${n > 1 ? "s" : ""}`));
+const bestRouteText = (lang, o, network) => {
+    const d = o.directions;
+    const minutes = d?.totalMinutes ?? o.totalMinutes ?? Math.round(o.ai?.estimatedMinutes ?? 0);
+    const arrive = d?.arriveAt ?? o.arrivalTime;
+    const head = tr(lang,
+        `✅ أحسن طريق ليك: ${minutesText(lang, minutes)}، ${money(lang, o.totalPrice)}، ${transfersText(lang, o.transfers)}، وتوصل الساعة ${clock(arrive)}.`,
+        `✅ Your best route: ${minutes} min, ${money(lang, o.totalPrice)}, ${transfersText(lang, o.transfers)}, arriving at ${clock(arrive)}.`);
+    const steps = d?.steps?.length ? directionLines(lang, d) : describeOption(lang, o, 1, network).split("\n").slice(1);
+    return [head, ...steps].join("\n");
+};
+
+const describeOption = (lang, o, n, network) => {
     const badges = badgeText(lang, o.labels);
     const minutes = o.totalMinutes ?? Math.round(o.ai?.estimatedMinutes ?? 0);
     const transfers = o.transfers === 0
@@ -102,8 +164,34 @@ const describeOption = (lang, o, n) => {
         const mode = lang === "en" ? l.transportType : MODE_AR[l.transportType] ?? l.transportType;
         return `   ${tr(lang, "•", "-")} ${mode} (${l.line}): ${legName(lang, l.from)} ${tr(lang, "←", "->")} ${legName(lang, l.to)}`;
     });
+    if (o.directions?.steps?.length) {
+        const d = o.directions;
+        const top = `${n}) ${badges ? `[${badges}] ` : ""}${money(lang, o.totalPrice)} - ${d.totalMinutes} ${tr(lang, "دقيقة", "min")} - ${o.transfers === 0 ? tr(lang, "من غير تحويل", "no transfers") : tr(lang, o.transfers === 1 ? "تحويلة واحدة" : `${o.transfers} تحويلات`, `${o.transfers} transfer${o.transfers > 1 ? "s" : ""}`)}`;
+        return [top, ...directionLines(lang, d)].join("\n");
+    }
     const times = `   ${tr(lang, "تحرك", "leave")} ${when(lang, o.departureTime)} ${tr(lang, "وتوصل", "arrive")} ${when(lang, o.arrivalTime)}`;
-    return [head, ...legs, times].join("\n");
+    const access = (o.ai?.legs ?? []).filter((l) => l.kind === "access" || l.kind === "walk");
+    const nameOf = (x) => (lang === "en" || !network ? x : stationNames(network).get(x) ?? x);
+    const first = access.filter((l) => l.to).map((l) => accessLine(lang, l, true, nameOf));
+    const last = access.filter((l) => l.from).map((l) => accessLine(lang, l, false, nameOf));
+    return [head, ...first, ...legs, ...last, times].join("\n");
+};
+
+// أول/آخر جزء من الرحلة (برة شبكة المترو والقطارات): مشي، أو ميكروباص/تاكسي لو بعيد
+const accessLine = (lang, l, toStation, nameOf = (x) => x) => {
+    const station = String(nameOf(toStation ? l.to : l.from) ?? "").replace(/^(محطة|محطه)\s+/, "").replace(/\s+Station$/i, "");
+    const mins = Math.max(1, Math.round(l.minutes ?? 0));
+    if (l.kind === "walk") {
+        return toStation
+            ? `   ${tr(lang, "•", "-")} ${tr(lang, `امشي ${mins} دقيقة لحد محطة ${station}`, `walk ${mins} min to ${station} station`)}`
+            : `   ${tr(lang, "•", "-")} ${tr(lang, `انزل محطة ${station} وامشي ${mins} دقيقة`, `get off at ${station} and walk ${mins} min`)}`;
+    }
+    const km = Math.round((l.distance_km ?? 0) * 10) / 10;
+    const fare = Math.round(l.fare_egp ?? 0);
+    const ride = tr(lang, `ميكروباص أو تاكسي (حوالي ${km} كم، ${mins} دقيقة${fare ? `، تاكسي تقريباً ${fare} جنيه` : ""})`, `microbus or taxi (about ${km} km, ${mins} min${fare ? `, taxi roughly EGP ${fare}` : ""})`);
+    return toStation
+        ? `   ${tr(lang, "•", "-")} ${tr(lang, `اركب ${ride} لحد محطة ${station}`, `take a ${ride} to ${station} station`)}`
+        : `   ${tr(lang, "•", "-")} ${tr(lang, `من محطة ${station} اركب ${ride} لحد مكانك`, `from ${station} take a ${ride} to your destination`)}`;
 };
 
 const optionSummary = (o, n) => ({
@@ -115,6 +203,12 @@ const optionSummary = (o, n) => ({
     departureTime: o.departureTime,
     arrivalTime: o.arrivalTime,
     explanation: o.ai?.explanation,
+    access: (o.ai?.legs ?? []).filter((l) => l.kind === "access" || l.kind === "walk").map((l) => ({
+        kind: l.kind, mode: l.mode, minutes: l.minutes, distanceKm: l.distance_km, fareEstimate: l.fare_egp,
+        ...(l.to && { toStation: l.to }), ...(l.from && { fromStation: l.from })
+    })),
+    accessFareEstimate: o.accessFareEstimate,
+    directions: o.directions,
     legs: o.legs.map((l) => ({
         transportType: l.transportType,
         line: l.line,
@@ -131,16 +225,18 @@ const placeInput = (ctx, place) => {
     if (!place) return null;
     if (place.kind === "here") return ctx.location ? { lat: ctx.location.lat, lng: ctx.location.lng } : null;
     if (place.kind === "favorite") return favoriteAsPlace(place.favorite);
+    if (place.kind === "point") return { lat: place.lat, lng: place.lng, ...(place.name && { name: place.name }) };
     return place.name;
 };
 
-const serializePlace = (p) => (p ? { kind: p.kind, name: p.name, ...(p.favorite && { favoriteId: p.favorite.id }) } : null);
+const serializePlace = (p) => (p ? { kind: p.kind, name: p.name, ...(p.favorite && { favoriteId: p.favorite.id }), ...(p.kind === "point" && { lat: p.lat, lng: p.lng, ...(p.area && { area: p.area }) }) } : null);
 const restorePlace = (ctx, p) => {
     if (!p) return null;
     if (p.kind === "favorite") {
         const favorite = ctx.favorites.find((f) => f.id === p.favoriteId);
         return favorite ? { kind: "favorite", name: favorite.label, favorite } : null;
     }
+    if (p.kind === "point") return { kind: "point", name: p.name, lat: p.lat, lng: p.lng, ...(p.area && { area: p.area }) };
     return { kind: p.kind, name: p.name };
 };
 
@@ -152,11 +248,169 @@ const suggestionsFor = (lang, kind) =>
         start: tr(lang, ["عاوز اروح العتبة", "من حلوان للجيزة بكرة الساعة 8 الصبح", "رصيدي كام؟", "حجوزاتي"], ["I want to go to Attaba", "From Helwan to Giza tomorrow at 8 am", "My balance", "My bookings"]),
         options: tr(lang, ["احجز 1", "احجز 1 وادفع من المحفظة", "عاوز أرخص", "من غير تحويل"], ["book 1", "book 1 and pay with wallet", "cheaper please", "no transfers"]),
         pay: tr(lang, ["ادفع من المحفظة", "ادفع بالكارت", "الغي الحجز"], ["pay with wallet", "pay by card", "cancel the booking"]),
-        ticket: tr(lang, ["تذكرتي", "حجوزاتي", "عاوز اروح مكان تاني"], ["my ticket", "my bookings", "plan another trip"])
+        ticket: tr(lang, ["تذكرتي", "حجوزاتي", "عاوز اروح مكان تاني"], ["my ticket", "my bookings", "plan another trip"]),
+        help: tr(lang, ["عاوز اروح العتبة", "ازاي احجز قطر؟", "ازاي اشحن المحفظة؟", "التطبيق بيعمل ايه؟"], ["I want to go to Attaba", "How do I book a train?", "How do I top up?", "What does the app do?"])
     })[kind];
 
+// ---------------------------------------------------------------- انا فين؟ + أقرب أماكن أركب منها
+// بيتنده لما المستخدم يدوس 📍 في الشات (action "location") أو يسأل "انا فين" / "فين اقرب محطة".
+const NEAR_LIMIT_M = 3000;     // أبعد مسافة نعتبرها "قريبة" (مشي أو مشوار قصير)
+const WALK_DETOUR = 1.25;      // المسافة في الشارع أطول من الخط المستقيم
+const lineLabel = (lang, g) => {
+    const n = lineNames(g);
+    return lang === "en" ? `${g.mode} ${n.en}` : `${MODE_AR[g.type] ?? g.mode} ${n.ar}`;
+};
+export const nearestStations = (network, point, { limit = 3 } = {}) => {
+    const byName = new Map();
+    for (const s of network.stations.values()) {
+        if (s.lat === null || s.lng === null || !s.opened || !s.group) continue;
+        const meters = haversine(point, s);
+        const key = s.name.toLowerCase();
+        const e = byName.get(key);
+        if (!e) byName.set(key, { name: s.name, nameAr: s.nameAr, lat: s.lat, lng: s.lng, meters, lines: [s.group] });
+        else {
+            if (!e.lines.includes(s.group)) e.lines.push(s.group);
+            if (meters < e.meters) Object.assign(e, { meters, lat: s.lat, lng: s.lng });
+        }
+    }
+    return [...byName.values()].sort((a, b) => a.meters - b.meters).slice(0, limit)
+        .map((e) => ({ ...e, meters: Math.round(e.meters), walkMinutes: Math.max(1, Math.round((e.meters * WALK_DETOUR) / JOURNEY_WALK_SPEED_M_MIN)) }));
+};
+
+const whereAmI = async (ctx) => {
+    const { lang, network, state } = ctx;
+    if (!ctx.location) {
+        return reply(
+            tr(lang, "عشان أقولك انت فين وأقرب محطة ليك، دوس 📍 (استخدم موقعي) تحت ووافق على مشاركة الموقع.", "To tell you where you are and the nearest station, tap 📍 (use my location) below and allow location access."),
+            "ask_location", {}, { suggestions: suggestionsFor(lang, "start") });
+    }
+    const point = { lat: ctx.location.lat, lng: ctx.location.lng };
+    let where = null;
+    try { where = await reverseGeocode(point.lat, point.lng, lang); } catch (error) { console.error("[chat] reverse geocode failed:", error.message); }
+    const near = nearestStations(network, point, { limit: 3 });
+    const close = near.filter((s) => s.meters <= NEAR_LIMIT_M);
+    const name = (s) => String(lang === "en" ? s.name : s.nameAr || s.name).replace(/^(محطة|محطه)\s+/, "").replace(/\s+Station$/i, "");
+    const lines = (s) => [...new Set(s.lines.map((g) => lineLabel(lang, g)))].join(tr(lang, " و", " and "));
+    const rough = ctx.location.accuracy && ctx.location.accuracy > 150
+        ? tr(lang, ` (موقعك تقريبي، في حدود ${Math.round(ctx.location.accuracy)} متر)`, ` (approximate, within ${Math.round(ctx.location.accuracy)} m)`) : "";
+
+    const head = where
+        ? tr(lang, `📍 انت دلوقتي في ${where.label}${rough}.`, `📍 You are now at ${where.label}${rough}.`)
+        : tr(lang, `📍 لقيت موقعك${rough}.`, `📍 Got your location${rough}.`);
+    let body;
+    if (close.length) {
+        const first = close[0];
+        body = [
+            tr(lang, `أقرب مكان تركب منه: محطة ${name(first)} (${lines(first)})، على بعد ${distText(lang, first.meters)}، حوالي ${minutesText(lang, first.walkMinutes)} مشي.`,
+                `The nearest place to board: ${name(first)} station (${lines(first)}), ${distText(lang, first.meters)} away, about ${first.walkMinutes} min on foot.`),
+            ...(close.length > 1 ? [tr(lang, "وكمان قريب منك:", "Also close to you:"), ...close.slice(1).map((s) => tr(lang,
+                `• محطة ${name(s)} (${lines(s)}): ${distText(lang, s.meters)}، ${minutesText(lang, s.walkMinutes)} مشي`,
+                `• ${name(s)} station (${lines(s)}): ${distText(lang, s.meters)}, ${s.walkMinutes} min walk`))] : [])
+        ];
+        if (first.walkMinutes > 20) body.push(tr(lang, "المسافة كبيرة مشي، ممكن تاخد ميكروباص أو تاكسي لحد المحطة.", "That's a long walk; a microbus or taxi to the station may be easier."));
+    } else if (near.length) {
+        const first = near[0];
+        body = [tr(lang,
+            `مفيش محطة قريبة منك مشي. أقرب محطة: ${name(first)} (${lines(first)}) على بعد ${distText(lang, first.meters)}، الأسهل تاخد ميكروباص أو تاكسي لحد هناك.`,
+            `No station within walking distance. The nearest is ${name(first)} (${lines(first)}), ${distText(lang, first.meters)} away; a microbus or taxi there is easiest.`)];
+    } else {
+        body = [tr(lang, "مفيش محطات من اللي بنحجزها قريبة من مكانك.", "None of the stations we book are near you.")];
+    }
+    body.push(tr(lang, "قولي رايح فين وأنا أطلعلك أحسن طريق من مكانك على طول.", "Tell me where you're going and I'll find the best route from right here."));
+
+    // the next "عاوز اروح ..." starts from here without asking again
+    state.awaiting = state.awaiting === "origin" ? state.awaiting : "destination";
+    state.draft = state.awaiting === "destination" ? { from: { kind: "here" }, departAt: null, prefs: {} } : state.draft;
+    return reply([head, ...body].join("\n"), "where_am_i",
+        { where, location: point, nearest: near.map((s) => ({ name: s.name, nameAr: s.nameAr, lat: s.lat, lng: s.lng, meters: s.meters, walkMinutes: s.walkMinutes, lines: s.lines.map((g) => g.label) })) },
+        { suggestions: tr(lang, ["عاوز اروح العتبة", "عاوز اروح مول مصر", "اقرب محطة مترو"], ["I want to go to Attaba", "Take me to Mall of Egypt", "nearest metro station"]) });
+};
+
+// أقرب مواصلات لمكان (مول، شارع، محل...) لقيناه على الخريطة
+const nearTransport = (ctx, place) => {
+    const { lang, network } = ctx;
+    if (!place || place.lat === undefined || place.lat === null) return null;
+    const near = nearestStations(network, { lat: Number(place.lat), lng: Number(place.lng) }, { limit: 3 });
+    if (!near.length) return null;
+    const name = (st) => String(lang === "en" ? st.name : st.nameAr || st.name).replace(/^(محطة|محطه)\s+/, "").replace(/\s+Station$/i, "");
+    const lines = (st) => [...new Set(st.lines.map((g) => lineLabel(lang, g)))].join(tr(lang, " و", " and "));
+    const title = `📍 ${place.name}${place.area && place.area !== place.name ? ` (${place.area})` : ""}`;
+    const close = near.filter((st) => st.meters <= NEAR_LIMIT_M);
+    const notOpen = place.kind === "station" && place.opened === false
+        ? tr(lang, `محطة ${place.name} لسه مش شغالة. `, `${place.name} station isn't open yet. `) : "";
+    if (close.length && close[0].meters <= 80) {
+        return {
+            text: [
+                tr(lang, `${title}: هو نفسه محطة ${name(close[0])} (${lines(close[0])})، تقدر تركب منها على طول.`, `${title}: it is ${name(close[0])} station itself (${lines(close[0])}); you can board right there.`),
+                ...close.slice(1).map((st) => tr(lang, `• وقريب منه كمان محطة ${name(st)} (${lines(st)}): ${distText(lang, st.meters)}`, `• also near: ${name(st)} station (${lines(st)}): ${distText(lang, st.meters)}`))
+            ].join("\n"),
+            nearest: near.map((st) => ({ name: st.name, nameAr: st.nameAr, lat: st.lat, lng: st.lng, meters: st.meters, walkMinutes: st.walkMinutes, lines: st.lines.map((g) => g.label) }))
+        };
+    }
+    const text = notOpen + (close.length
+        ? [
+            tr(lang, `${title}: أقرب مواصلات ليه محطة ${name(close[0])} (${lines(close[0])})، على بعد ${distText(lang, close[0].meters)} (حوالي ${minutesText(lang, close[0].walkMinutes)} مشي من المحطة).`,
+                `${title}: the nearest transport is ${name(close[0])} station (${lines(close[0])}), ${distText(lang, close[0].meters)} away (about ${minutesText(lang, close[0].walkMinutes)} on foot from the station).`),
+            ...close.slice(1).map((st) => tr(lang, `• كمان محطة ${name(st)} (${lines(st)}): ${distText(lang, st.meters)}`, `• also ${name(st)} station (${lines(st)}): ${distText(lang, st.meters)}`)),
+            ...(close[0].walkMinutes > 20 ? [tr(lang, "المسافة من المحطة كبيرة مشي، الأسهل تكمّل بميكروباص أو تاكسي.", "It's a long walk from the station; a microbus or taxi for the last part is easier.")] : [])
+        ].join("\n")
+        : tr(lang, `${title}: مفيش محطة قريبة منه مشي. أقرب محطة ${name(near[0])} (${lines(near[0])}) على بعد ${distText(lang, near[0].meters)}، ومنها تكمّل بميكروباص أو تاكسي.`,
+            `${title}: no station within walking distance. The nearest is ${name(near[0])} (${lines(near[0])}), ${distText(lang, near[0].meters)} away; take a microbus or taxi from there.`));
+    return { text, nearest: near.map((st) => ({ name: st.name, nameAr: st.nameAr, lat: st.lat, lng: st.lng, meters: st.meters, walkMinutes: st.walkMinutes, lines: st.lines.map((g) => g.label) })) };
+};
+
+// where a destination really is, when it is worth telling the user what's near it: a place found on the map,
+// or a station that isn't open yet (the trip can't end there)
+const destinationPlace = (ctx, destination) => {
+    if (!destination) return null;
+    if (destination.kind === "point") return destination;
+    if (destination.kind !== "station") return null;
+    const s = [...ctx.network.stations.values()].find((x) => x.name === destination.name && x.lat !== null);
+    if (!s || s.opened) return null;
+    return { kind: "station", name: ctx.lang === "en" ? s.name : s.nameAr || s.name, lat: s.lat, lng: s.lng, opened: false };
+};
+
+// "فين اقرب محطة لمول مصر" / "nearest station to Cairo Festival City"
+const NEAR_TO_RE = /(?:^| )(?:اقرب|اقريب) (?:محطه مترو|محطه|محطات|مواصلات|مواصله|مترو|مكان اركب منه|حاجه اركبها)(?: مترو)? (.+)$/;
+const NEAR_TO_EN = /(?:nearest|closest) (?:metro station|station|stations|metro|transport|transit)(?: stop)? (?:to|near|for|from|by) (.+)$/;
+const nearTarget = (text) => {
+    const bare = normalize(String(text).replace(/[؟?،,.!]/g, " "));
+    const m = bare.match(NEAR_TO_RE) ?? bare.match(NEAR_TO_EN);
+    if (!m) return null;
+    const t = m[1].replace(/^(لـ|الي|الى|من|عند|جنب|ناحيه|حوالين|في|ف|ل)\s+/, "").trim();
+    return t.length >= 2 ? t : null;
+};
+const nearestToPlace = async (ctx, target) => {
+    const { lang, network, state } = ctx;
+    // a station itself: say so
+    // only when the whole question is the station's name ("جامعة عين شمس" is not "عين شمس" station)
+    const st = extractPlaces(target, network, ctx.favorites, { allowFuzzy: false })[0];
+    let place = null;
+    if (st?.kind === "station" && normalize(st.text ?? "") === normalize(target)) {
+        const s = [...network.stations.values()].find((x) => x.name === st.name && x.lat !== null);
+        if (s) place = { kind: "station", name: lang === "en" ? s.name : s.nameAr || s.name, stationName: s.name, lat: s.lat, lng: s.lng, opened: s.opened };
+    }
+    if (!place) {
+        // "لجامعه عين شمس": the ل is "to", so search without it first
+        let found = /^ل[^ل]/.test(target) && target.length > 3 ? await findOnMap(target.slice(1), ctx.location, ctx.lang) : null;
+        if (!found || found.error) found = await findOnMap(target, ctx.location, ctx.lang);
+        if (found?.error) return reply(tr(lang, "خدمة الخرايط مش متاحة دلوقتي، جرّب كمان شوية أو اكتب اسم أقرب محطة.", "The map search is down right now; try again shortly or type the nearest station."), "map_down");
+        if (!found) return reply(tr(lang, `مش لاقي "${target}" على الخريطة. اكتبه بشكل تاني أو اكتب اسم المنطقة.`, `I couldn't find "${target}" on the map. Try another spelling or the area name.`), "place_not_found", { query: target }, { suggestions: suggestionsFor(lang, "start") });
+        place = found;
+    }
+    const info = nearTransport(ctx, place);
+    if (!info) return reply(tr(lang, "مفيش محطات من اللي بنحجزها قريبة من المكان ده.", "None of the stations we book are near that place."), "no_nearby", { place });
+    // the next answer ("من حلوان" / 📍) plans the trip there
+    state.awaiting = "origin";
+    state.draft = { to: serializePlace(place.kind === "station" ? { kind: "station", name: place.stationName } : place), departAt: null, prefs: {} };
+    return reply(
+        info.text + "\n\n" + tr(lang, "عاوز أطلعلك الطريق لحد هناك؟ قولي انت فين أو دوس 📍.", "Want the route there? Tell me where you are or tap 📍."),
+        "near_place", { place: { name: place.name, area: place.area ?? null, lat: place.lat, lng: place.lng }, nearest: info.nearest },
+        { suggestions: tr(lang, ["شارك موقعي", "من حلوان", "من التحرير"], ["use my location", "from Helwan", "from Tahrir"]) });
+};
+
 // ---------------------------------------------------------------- البحث عن مسارات
-const plan = async (ctx, { origin, destination, departAt, prefs, note }) => {
+const plan = async (ctx, { origin, destination, departAt, prefs, note, retried = false }) => {
     const { lang, network, state } = ctx;
     if (!destination) {
         state.awaiting = "destination";
@@ -172,10 +426,11 @@ const plan = async (ctx, { origin, destination, departAt, prefs, note }) => {
         state.awaiting = "origin";
         state.draft = { to: serializePlace(destination), departAt: departAt?.toISOString?.() ?? departAt ?? null, prefs };
         const toName = placeLabel(lang, network, destination);
+        const destInfo = nearTransport(ctx, destinationPlace(ctx, destination));
         return reply(
-            tr(lang, `هتروح ${toName}. انت فين دلوقتي؟ شارك موقعك أو اكتب اسم أقرب محطة ليك.`, `Going to ${toName}. Where are you now? Share your location or type the nearest station.`),
+            (destInfo ? destInfo.text + "\n\n" : "") + tr(lang, `هتروح ${toName}. انت فين دلوقتي؟ شارك موقعك أو اكتب اسم أقرب محطة ليك.`, `Going to ${toName}. Where are you now? Share your location or type the nearest station.`),
             "ask_origin",
-            { awaiting: "origin", destination: placeLabel(lang, network, destination) },
+            { awaiting: "origin", destination: placeLabel(lang, network, destination), ...(destInfo && { destinationNearest: destInfo.nearest }) },
             { suggestions: tr(lang, ["شارك موقعي", "من حلوان", "من البيت"], ["use my location", "from Helwan", "from home"]) }
         );
     }
@@ -190,6 +445,21 @@ const plan = async (ctx, { origin, destination, departAt, prefs, note }) => {
     };
     let result = await attempt(() => recommendJourneys(ctx.user, body));
     let source = "ai";
+    // اسم معروف بس مش محطة فعلية في الشبكة (زي "مول مصر") -> ندور عليه في الخريطة ونجرب تاني مرة واحدة
+    if (!result.ok && !retried && /no station matches/i.test(result.message)) {
+        const which = /^origin/i.test(result.message) ? "origin" : "destination";
+        const bad = which === "origin" ? origin : destination;
+        if (bad?.kind === "station") {
+            const found = await findOnMap(bad.name, ctx.location, ctx.lang);
+            if (found && !found.error) {
+                return plan(ctx, {
+                    origin: which === "origin" ? found : origin,
+                    destination: which === "destination" ? found : destination,
+                    departAt, prefs, note, retried: true
+                });
+            }
+        }
+    }
     // الـ AI واقف: نكمّل بالمخطط الداخلي عشان المستخدم مايتعطلش
     if (!result.ok && (result.status === 503 || result.status === 502)) {
         source = "planner";
@@ -203,6 +473,12 @@ const plan = async (ctx, { origin, destination, departAt, prefs, note }) => {
     }
     if (!result.ok) {
         state.awaiting = null;
+        const destInfo = nearTransport(ctx, destinationPlace(ctx, destination));
+        if (destInfo) {
+            return reply(
+                destInfo.text + "\n\n" + tr(lang, "مقدرتش أطلّع طريق كامل لحد هناك من المواصلات اللي بنحجزها. تقدر تروح لأقرب محطة ليه وتكمّل بميكروباص أو تاكسي، أو قولي محطة قريبة منه.", "I couldn't build a full route there with the transport we book. Go to the nearest station above and finish by microbus or taxi, or tell me a station near it."),
+                "no_route", { error: result.message, destinationNearest: destInfo.nearest }, { suggestions: suggestionsFor(lang, "start") });
+        }
         return reply(
             tr(lang, `مقدرتش ألاقي مسار: ${result.message}. جرّب اسم محطة تاني أو اكتب اسمها بالإنجليزي.`, `I couldn't find a route: ${result.message}. Try another station name.`),
             "no_route",
@@ -240,12 +516,19 @@ const plan = async (ctx, { origin, destination, departAt, prefs, note }) => {
 
     const top = options[0];
     const why = top.ai?.explanation?.[lang === "en" ? "en" : "ar"];
+    const destInfo = nearTransport(ctx, destinationPlace(ctx, destination));
+    // like a person would say it: the best route step by step, then the other choices in one line each
+    const others = options.slice(1).map((o, i) => tr(lang,
+        `${i + 2}) ${minutesText(lang, o.directions?.totalMinutes ?? o.totalMinutes)}، ${money(lang, o.totalPrice)}: ${routeLine(lang, o, network)}`,
+        `${i + 2}) ${o.directions?.totalMinutes ?? o.totalMinutes} min, ${money(lang, o.totalPrice)}: ${routeLine(lang, o, network)}`));
     const lines = [
-        (note ? `${note}\n` : "") +
-        tr(lang, `لقيتلك ${options.length} ${options.length === 1 ? "اقتراح" : "اقتراحات"} من ${fromName} لـ ${toName}:`, `I found ${options.length} option${options.length > 1 ? "s" : ""} from ${fromName} to ${toName}:`),
-        ...options.map((o, i) => describeOption(lang, o, i + 1)),
-        ...(why ? [tr(lang, `ليه رشحت الأول: ${why}`, `Why option 1: ${why}`)] : []),
-        tr(lang, `اختار رقم الاقتراح اللي يناسبك (مثلاً "احجز 1")، أو "احجز 1 وادفع من المحفظة" عشان تحجز وتدفع مرة واحدة.`, `Pick an option number (e.g. "book 1"), or "book 1 and pay with wallet" to book and pay at once.`)
+        ...(note ? [note] : []),
+        ...(destInfo ? [destInfo.text] : []),
+        tr(lang, `من ${fromName} لـ ${toName}:`, `From ${fromName} to ${toName}:`) + "\n" + bestRouteText(lang, top, network),
+        ...(why ? [tr(lang, `ليه ده الأحسن: ${why}`, `Why this one: ${why}`)] : []),
+        ...(others.length ? [tr(lang, "ولو حابب طريق تاني:", "Other ways:") + "\n" + others.join("\n")] : []),
+        tr(lang, `تحب أحجزلك؟ قول "احجز" (أو "احجز 2")، أو "احجز وادفع من المحفظة"، أو دوس "احجز من الموقع" وكمّل من صفحة الحجز.`,
+            `Shall I book it? Say "book" (or "book 2"), "book and pay with wallet", or tap "Book on the site" to finish on the booking page.`)
     ];
     return reply(lines.join("\n\n"), "trip_options", {
         source,
@@ -305,7 +588,7 @@ const ticketReply = async (ctx, bookingId, headline) => {
     const legs = (p.legs ?? []).map((l) => `   ${l.position}) ${l.from?.name} ${tr(lang, "←", "->")} ${l.to?.name}${l.plannedBoardAt ? ` (${when(lang, l.plannedBoardAt)})` : ""}`);
     const text = [
         headline,
-        tr(lang, "ده الـ QR بتاعك، كود واحد للرحلة كلها: امسحه على بوابة الدخول والخروج في كل مواصلة.", "Here is your QR, one code for the whole trip: scan it at entry and exit of every leg."),
+        tr(lang, "ده الـ QR بتاعك، كود واحد للرحلة كلها: امسحه على بوابة الدخول في أول محطة وبوابة الخروج في آخر محطة، ومن غير سكان لما تغيّر الخط.", "Here is your QR, one code for the whole trip: scan it at the entry of your first station and the exit of your final station (no scan when you change lines)."),
         ...legs,
         p.validFrom && p.validUntil ? tr(lang, `صالح من ${when(lang, p.validFrom)} لحد ${when(lang, p.validUntil)}.`, `Valid from ${when(lang, p.validFrom)} until ${when(lang, p.validUntil)}.`) : null
     ].filter(Boolean).join("\n");
@@ -317,6 +600,15 @@ const paidHeadline = (ctx, booking, payment) =>
     tr(ctx.lang,
         `تم الحجز والدفع (${money(ctx.lang, Number(booking.totalCost))}${methodName(ctx.lang, payment) ? ` - ${methodName(ctx.lang, payment)}` : ""}).`,
         `Booked and paid (${money(ctx.lang, Number(booking.totalCost))}${methodName(ctx.lang, payment) ? ` - ${methodName(ctx.lang, payment)}` : ""}).`);
+
+// الحجز مقفول لحد ما الراكب يكمّل بياناته (الاسم والسن والرقم القومي ووسيلة دفع)
+const profileIncompleteReply = (ctx, result) => reply(
+    tr(ctx.lang, "قبل ما أحجزلك لازم تكمّل بياناتك الأول: الاسم والسن والرقم القومي ووسيلة دفع. دي خطوة مرة واحدة بس.", "Before I can book, please complete your profile once: name, age, national ID and a payment method."),
+    "profile_incomplete",
+    { missing: result.details?.missing ?? [], link: "onboarding.html" },
+    { suggestions: [] }
+);
+const isProfileIncomplete = (result) => result.status === 403 && result.details?.code === "profile_incomplete";
 
 const paymentFailedReply = (ctx, bookingId, result) => {
     const { lang } = ctx;
@@ -358,6 +650,7 @@ const chooseOption = async (ctx, choice, paySource) => {
     const result = await attempt(() => bookJourney(ctx.user, { proposalToken: picked.token, ...(payment && { payment: paymentBody }) }));
 
     if (!result.ok) {
+        if (isProfileIncomplete(result)) return profileIncompleteReply(ctx, result);
         if (result.status === 409 && /expired|price changed/i.test(result.message) && state.lastQuery) {
             return replanFromState(ctx, {}, tr(lang, "الاقتراحات اللي فاتت انتهت صلاحيتها، دي اقتراحات جديدة بأحدث مواعيد:", "Those options expired, here are fresh ones:"));
         }
@@ -407,6 +700,7 @@ const payPending = async (ctx, source) => {
     const { label, ...body } = payment;
     const result = await attempt(() => payBooking(ctx.user, bookingId, body));
     if (!result.ok) {
+        if (isProfileIncomplete(result)) return profileIncompleteReply(ctx, result);
         if (result.status === 402) return paymentFailedReply(ctx, bookingId, result);
         if (result.status === 409) state.pendingPayment = null;
         return reply(tr(lang, `الدفع مانجحش: ${result.message}`, `Payment failed: ${result.message}`), "payment_failed", { bookingId, error: result.message }, { suggestions: suggestionsFor(lang, "start") });
@@ -478,11 +772,104 @@ const doCancel = async (ctx) => {
 
 const faq = (ctx, intents) => {
     const { lang } = ctx;
-    if (intents.faqRefund) return reply(tr(lang, "تقدر تلغي الحجز قبل ميعاد الرحلة بساعة على الأقل، والفلوس بترجع محفظتك على طول. قولي \"الغي الحجز\" لو عاوز.", "You can cancel at least an hour before departure and the money goes back to your wallet instantly."), "faq_refund");
-    if (intents.faqHowQr) return reply(tr(lang, "بعد الدفع بيطلعلك QR واحد للرحلة كلها. امسحه على بوابة الدخول، ولما تنزل امسحه على بوابة الخروج، وكرر ده في كل مواصلة. الكود مينفعش يتستخدم بعد ما الرحلة تخلص.", "After payment you get one QR for the whole trip. Scan it at entry and exit of every leg."), "faq_qr");
+    if (intents.faqRefund) return reply(tr(lang, "تقدر تلغي الحجز في أي وقت طالما ما دخلتش من البوابة، والفلوس بترجع محفظتك على طول. قولي \"الغي الحجز\" لو عاوز.", "You can cancel at any time as long as you have not entered the gate, and the money goes back to your wallet instantly."), "faq_refund");
+    if (intents.faqHowQr) return reply(tr(lang, "بعد الدفع بيطلعلك QR واحد للرحلة كلها. امسحه على بوابة الدخول في أول محطة، ولما توصل امسحه على بوابة الخروج في آخر محطة. ولما تغيّر من خط لخط في النص مش محتاج تعمل سكان. الكود مينفعش يتستخدم بعد ما الرحلة تخلص.", "After payment you get one QR for the whole trip. Scan it at the entry of your first station and the exit of your final station: no scan when you change lines."), "faq_qr");
     if (intents.faqPayMethods) return reply(tr(lang, "تقدر تدفع من محفظة التطبيق أو بكارت (فيزا/ماستركارد/ميزة) أو محفظة موبايل (فودافون كاش، أورانج، اتصالات، وي). تقدر تشحن المحفظة من صفحة الدفع.", "Pay with the in-app wallet, a card (Visa/Mastercard/Meeza) or a mobile wallet."), "faq_payment");
     if (intents.faqHold) return reply(tr(lang, `الحجز بيفضل محجوز ليك ${BOOKING_HOLD_MINUTES} دقيقة لحد ما تدفع، بعدها بيتلغي لوحده.`, `A booking is held for ${BOOKING_HOLD_MINUTES} minutes until you pay.`), "faq_hold");
     return null;
+};
+
+// ---------------------------------------------------------------- أي مكان في مصر (مش محطة) -> البحث في الخريطة
+// أسماء دارجة لمناطق عشان البحث يلاقي المدينة/الحي نفسه مش شارع بنفس الاسم
+const AREA_ALIASES = {
+    "اكتوبر": "مدينة 6 أكتوبر", "6 اكتوبر": "مدينة 6 أكتوبر", "سته اكتوبر": "مدينة 6 أكتوبر", "السادس من اكتوبر": "مدينة 6 أكتوبر", "october": "6th of October City", "6 october": "6th of October City", "6th of october": "6th of October City",
+    "زايد": "الشيخ زايد", "الشيخ زايد": "الشيخ زايد", "التجمع": "التجمع الخامس", "التجمع الخامس": "التجمع الخامس", "الخامس": "التجمع الخامس", "tagamoa": "التجمع الخامس", "new cairo": "القاهرة الجديدة",
+    "العاصمه": "العاصمة الإدارية الجديدة", "العاصمه الاداريه": "العاصمة الإدارية الجديدة", "العاصمه الجديده": "العاصمة الإدارية الجديدة", "new capital": "New Administrative Capital",
+    "الرحاب": "مدينة الرحاب", "مدينتي": "مدينتي", "الشروق": "مدينة الشروق", "العبور": "مدينة العبور", "بدر": "مدينة بدر", "العاشر": "مدينة العاشر من رمضان", "العاشر من رمضان": "مدينة العاشر من رمضان",
+    "السادات": "مدينة السادات", "15 مايو": "مدينة 15 مايو", "حدائق اكتوبر": "حدائق أكتوبر", "المقطم": "المقطم", "الهرم": "الهرم الجيزة", "فيصل": "شارع فيصل الجيزة",
+    "اسكندريه": "الإسكندرية", "الاسكندريه": "الإسكندرية", "اسكندرية": "الإسكندرية", "alex": "Alexandria", "الساحل": "الساحل الشمالي العلمين", "العلمين": "مدينة العلمين الجديدة"
+};
+const ORIGIN_WORDS = new Set(["من", "from", "مالـ"]);
+const DEST_WORDS = new Set(["الي", "لحد", "لغايه", "to", "اروح", "نروح", "يروح", "روح", "رايح", "رايحه", "رايحين", "اوصل", "نوصل", "توصل", "يوصلني", "توصلني", "وصلني", "reach", "go", "ناحيه"]);
+// كلمات بتنهي اسم المكان (وقت / تفضيلات / أوامر)
+const PHRASE_END = new Set(["بكره", "النهارده", "النهاردا", "الساعه", "ساعه", "الصبح", "بالليل", "بليل", "دلوقتي", "حالا", "بالمترو", "بالقطر", "بالمونوريل", "بالاتوبيس", "ارخص", "اسرع", "من غير", "بدون", "وادفع", "ادفع", "واحجز", "احجز", "المحفظه", "محفظه", "بالمحفظه", "الكارت", "كارت", "بالكارت", "wallet", "card", "و", "عشان", "علشان", "today", "tomorrow", "at", "now", "and", "by", "please", "؟", "?"]);
+const FILLER = new Set(["عاوز", "عايز", "عاوزه", "عايزه", "عاوزين", "انا", "احنا", "ازاي", "ازاى", "كيف", "ممكن", "لو", "سمحت", "please", "i", "want", "to", "how", "can", "go", "the", "في", "ف", "يا", "اروح", "نروح", "رايح", "رايحه", "هروح", "هنروح", "محتاج", "حابب", "اوصل", "توصلني", "وصلني", "مكان", "اسمه", "منطقه", "مدينه"]);
+
+// بيطلع الكلام اللي بعد "من" (البداية) واللي بعد "اروح/لـ/الي" (الوجهة) من الرسالة زي ما اتكتب
+export const mapPhrases = (text) => {
+    const raw = String(text).replace(/[،,.!؟?]/g, " ").split(/\s+/).filter(Boolean);
+    const out = { origin: [], dest: [], bare: [] };
+    let mode = "bare";
+    for (let tok of raw) {
+        let n = normalize(tok);
+        if (!n) continue;
+        // "لاكتوبر" / "للتجمع" / "لـ" / "عالمعادي"
+        if (/^لل/.test(n) && n.length > 3) { mode = "dest"; tok = tok.replace(/^لل/, "ال"); n = normalize(tok); }
+        else if (/^لـ/.test(tok)) { mode = "dest"; tok = tok.slice(2); n = normalize(tok); if (!n) continue; }
+        else if (n === "ل") { mode = "dest"; continue; }
+        else if (mode === "origin" && out.origin.length && /^ل/.test(n) && n.length > 3) { mode = "dest"; tok = tok.slice(1); n = normalize(tok); }
+        if (/^منال/.test(n)) { mode = "origin"; tok = tok.slice(2); n = normalize(tok); }
+        if (ORIGIN_WORDS.has(n)) { mode = "origin"; continue; }
+        if (DEST_WORDS.has(n)) { mode = "dest"; continue; }
+        if (PHRASE_END.has(n) || /^\d{1,2}([:.]\d{2})?$/.test(n)) { mode = "stop"; continue; }
+        if (mode === "stop") continue;
+        if (FILLER.has(n) && !out[mode]?.length) continue;
+        if (out[mode].length < 6) out[mode].push(tok);
+    }
+    const join = (a) => a.join(" ").trim();
+    return { origin: join(out.origin), dest: join(out.dest), bare: join(out.bare) };
+};
+
+const AREA_TYPES = /^(place|boundary):/;
+const CAIRO = { lat: 30.0444, lng: 31.2357 };
+// near = the user's location (or Cairo): among the map results, the closest one wins, so "سيتي ستارز" is the mall in
+// Nasr City and not a neighbourhood near Hurghada. A road loses to a real place (mall, university, shop) nearby.
+const findOnMap = async (phrase, near = null, lang = "ar") => {
+    const key = normalize(phrase);
+    if (!key || key.length < 2) return null;
+    const aliased = AREA_ALIASES[key] ?? AREA_ALIASES[key.replace(/^ال/, "")];
+    const query = aliased ?? phrase;
+    let results = [];
+    try {
+        results = await geocode(query, { lang });
+    } catch (error) {
+        console.error("[chat] map search failed:", error.message);
+        return { error: true };
+    }
+    if (!results.length) return null;
+    // a known area name ("اكتوبر"، "التجمع") -> the city/area itself; anything else -> the closest result
+    const center = near && Number.isFinite(near.lat) ? near : CAIRO;
+    const score = (r) => haversine(center, r) / 1000 + (/^highway:/.test(r.type) ? 15 : 0);
+    const best = (aliased && results.find((r) => AREA_TYPES.test(r.type))) || results.reduce((a, b) => (score(b) < score(a) ? b : a));
+    return { kind: "point", name: best.name || phrase, lat: best.lat, lng: best.lng, ...(best.area && { area: best.area }) };
+};
+
+// لو في الرسالة مكان مش محطة (اكتوبر، مول مصر، جامعة القاهرة...) بندور عليه في الخريطة ونضيفه للأماكن
+const addMapPlaces = async (ctx, text, places, intents) => {
+    const awaiting = ctx.state.awaiting;
+    if (!intents.travel && !intents.book && !awaiting && !places.some((p) => p.role)) {
+        // رسالة قصيرة من غير أي سياق رحلة (زي "شكراً") مش بندور عليها
+        return { places };
+    }
+    const ph = mapPhrases(text);
+    const hasDest = places.some((p) => p.role === "dest") || (awaiting === "destination" && places.length);
+    const hasOrigin = places.some((p) => p.role === "origin") || (awaiting === "origin" && places.length);
+    const wanted = [];
+    if (!hasDest && ph.dest) wanted.push(["dest", ph.dest]);
+    if (!hasOrigin && ph.origin) wanted.push(["origin", ph.origin]);
+    if (!places.length && !wanted.length && ph.bare && awaiting) wanted.push([null, ph.bare]);
+    if (!places.length && !wanted.length && ph.bare && intents.travel) wanted.push(["dest", ph.bare]);
+    const extra = [];
+    const missing = [];
+    for (const [role, phrase] of wanted) {
+        // لو الكلام ده أصلاً اسم محطة اتعرفت، مش محتاجين خريطة
+        if (places.some((p) => normalize(phrase).includes(normalize(p.name ?? "")) && p.name)) continue;
+        const found = await findOnMap(phrase, ctx.location, ctx.lang);
+        if (found?.error) return { places, mapDown: true };
+        if (found) extra.push({ ...found, role });
+        else missing.push(phrase);
+    }
+    return { places: [...places, ...extra], missing };
 };
 
 // ---------------------------------------------------------------- الفهم والتوجيه
@@ -496,8 +883,46 @@ const respondToText = async (ctx, text) => {
     const intents = detectIntents(text);
     const paying = Boolean(state.pendingPayment && (intents.pay || extractPaymentSource(text)));
     // تصحيح الإملاء بس لما الرسالة شكلها طلب رحلة (عشان "ادفع" ماتتفهمش "ادفو")
-    const places = extractPlaces(clean, network, ctx.favorites, { allowFuzzy: intents.travel || Boolean(state.awaiting) });
+    const stationPlaces = extractPlaces(clean, network, ctx.favorites, { allowFuzzy: intents.travel || Boolean(state.awaiting) });
+
+    // كلام عادي ("عامل ايه"، "مين عملك"، نكتة، سلام...) قبل أي بحث في الخريطة، طالما الرسالة مش طلب رحلة
+    if (state.options?.length || state.pendingPayment) state.smalltalk = null; // "تمام" هنا معناها اختيار/دفع مش "أنا كويس"
+    if (!paying && !state.awaitingCancel && !intents.travel && !intents.book && !stationPlaces.some((p) => p.role) && stationPlaces.length < 2) {
+        const chat = smallTalk(text, lang, state);
+        if (chat) return reply(chat.text, `smalltalk_${chat.id}`, {}, { suggestions: suggestionsFor(lang, "start") });
+    } else {
+        state.smalltalk = null;
+    }
+
+    // سؤال عن الموقع/التطبيق نفسه ("ازاي اعمل حساب"، "ازاي استخدم الموقع") بيترد عليه قبل أي بحث في الخريطة،
+    // حتى لو كنا مستنيين اسم مكان، طالما الرسالة مفيهاش محطات واضحة لرحلة
+    const topic = helpTopic(text);
+    if (topic && !paying && !(stationPlaces.length && (stationPlaces.some((p) => p.role) || stationPlaces.length >= 2 || intents.travel))) {
+        state.awaiting = null;
+        return reply(tr(lang, topic.ar, topic.en), `help_${topic.id}`, { topic: topic.id }, { suggestions: suggestionsFor(lang, "help") });
+    }
+
+    // "فين اقرب محطة لمول مصر" -> أقرب مواصلات للمكان ده (قبل "انا فين")
+    const nearTo = nearTarget(text);
+    if (nearTo && !/^(ليا|لي|ليه|مني|عندي|me|here|my location)$/.test(nearTo)) return nearestToPlace(ctx, nearTo);
+    // "انا فين؟" / "فين اقرب محطة ليا" / "where am I"
+    const bare = ` ${normalize(String(text).replace(/[؟?،,.!]/g, " "))} `;
+    if (WHERE_AM_I.some((w) => bare.includes(` ${normalize(w)} `)) && !stationPlaces.some((p) => p.role)) return whereAmI(ctx);
+
+    // أي مكان مش محطة بيتدور عليه في خريطة مصر
+    const map = await addMapPlaces(ctx, text, stationPlaces, intents);
+    const places = map.places;
     const assigned = assignPlaces(places);
+    if (map.missing?.length && !places.length) {
+        // رسالة شكلها سؤال (ازاي/ايه/ليه.../؟) ومش اسم مكان: مش "مش لاقيه على الخريطة"، نكمّل للرد العام
+        if (looksLikeQuestion(text) && !intents.travel) {
+            state.awaiting = null;
+            return unknownReply(lang, state);
+        }
+        return reply(
+            tr(lang, `مش لاقي "${map.missing[0]}" على الخريطة. اكتبه بشكل تاني، أو اكتب اسم مكان مشهور جنبه أو اسم المنطقة.`, `I couldn't find "${map.missing[0]}" on the map. Try another spelling, a nearby landmark or the area name.`),
+            "place_not_found", { query: map.missing[0] }, { suggestions: suggestionsFor(lang, "start") });
+    }
     const time = extractTime(text);
     const prefs = extractPreferences(text);
     const hasPrefs = Boolean(prefs.objective || prefs.maxTransfers !== undefined || prefs.preferredModes.length || prefs.avoidedModes.length);
@@ -544,7 +969,8 @@ const respondToText = async (ctx, text) => {
 
     // 3) اختيار اقتراح (+ دفع لو اتطلب)
     if (state.options?.length) {
-        const choice = extractChoice(text);
+        // "احجز" / "ايوه احجزلي" right after the suggestions = the best one (option 1)
+        const choice = extractChoice(text) ?? ((intents.book || (intents.yes && !state.pendingPayment)) && !intents.cancel ? { index: 1 } : null);
         if (choice) return chooseOption(ctx, choice, paySource ?? (intents.pay ? "auto" : null));
     }
 
@@ -569,17 +995,28 @@ const respondToText = async (ctx, text) => {
     if (intents.balance) return showBalance(ctx);
 
     if (intents.thanks) return reply(tr(lang, "العفو! لو محتاج رحلة تانية قولي.", "You're welcome!"), "thanks", {}, { suggestions: suggestionsFor(lang, "start") });
+    if (intents.greeting && !intents.help) return reply(greetingReply(lang, state), "greeting", {}, { suggestions: suggestionsFor(lang, "start") });
     if (intents.greeting || intents.help) {
         return reply(
             tr(lang,
-                "أهلاً! أنا مساعد المواصلات. قولي رايح فين (مثلاً \"عاوز اروح العتبة\") وأنا أجيبلك أحسن الطرق بالمواصلات، وتختار وتحجز وتدفع من هنا. وكمان أقدر أوريك رصيدك وحجوزاتك وتذكرتك.",
-                "Hi! I'm the transit assistant. Tell me where you want to go and I'll suggest the best routes, then you can book and pay right here."),
-            "greeting", {}, { suggestions: suggestionsFor(lang, "start") });
+                "أهلاً! أنا مساعد ARRIVE.\n• قولي رايح فين (مثلاً \"عاوز اروح العتبة\") وأجيبلك أحسن الطرق وتحجز وتدفع من هنا\n• اسألني عن أي حاجة في التطبيق: إزاي تعمل حساب أو تسجل دخول، تحجز قطر، تشحن المحفظة، تلغي حجز\n• وأقدر أوريك رصيدك وحجوزاتك وتذكرتك.",
+                "Hi! I'm the ARRIVE assistant.\n• Tell me where you want to go and I'll find the best routes, then you can book and pay right here\n• Ask me anything about the app: signing up or in, booking a train, topping up, cancelling\n• I can also show your balance, bookings and ticket."),
+            "greeting", {}, { suggestions: suggestionsFor(lang, "help") });
     }
-    return reply(
-        tr(lang, "مش فاهم قصدك. جرّب تقول رايح فين، مثلاً \"عاوز اروح العتبة من حلوان\".", "Sorry, I didn't get that. Try \"I want to go to Attaba from Helwan\"."),
-        "unknown", {}, { suggestions: suggestionsFor(lang, "start") });
+    return unknownReply(lang, state);
 };
+
+const WHERE_AM_I = ["انا فين", "انا فين دلوقتي", "مكاني فين", "انا في انهي مكان", "انا موجود فين", "اقرب محطه", "اقرب محطه ليا", "فين اقرب محطه", "اقرب مكان اركب منه", "اركب منين", "منين اركب", "اقرب مترو", "اقرب محطه مترو", "where am i", "nearest station", "closest station", "nearest metro", "where can i board"];
+// "ازاي ..." / "ايه ..." / "ليه ..." / "?" : a question, not a place name
+const QUESTION_WORDS = ["ازاي", "ازاى", "ايه", "ايش", "ليه", "امتي", "امتى", "فين", "مين", "كام", "هل", "كيف", "لماذا", "متي", "ماذا", "how", "what", "why", "when", "where", "who", "which", "can", "is", "are", "do", "does"];
+const looksLikeQuestion = (text) => {
+    const raw = String(text ?? "").trim();
+    if (/[?؟]\s*$/.test(raw)) return true;
+    const words = normalize(raw).split(" ").filter(Boolean);
+    return words.slice(0, 3).some((w) => QUESTION_WORDS.includes(w));
+};
+// مفيش "مش متأكد إني فهمت": رد ودود بيتغير كل مرة وبيرجّع الكلام للمواصلات
+const unknownReply = (lang, state = {}) => reply(conversationalFallback(lang, state), "unknown", {}, { suggestions: suggestionsFor(lang, "help") });
 
 // أزرار الواجهة (من غير ما المستخدم يكتب)
 const respondToAction = async (ctx, action) => {
@@ -618,6 +1055,13 @@ const respondToAction = async (ctx, action) => {
         case "cancel":
             if (action.confirm === true && ctx.state.awaitingCancel) return doCancel(ctx);
             return askCancel(ctx);
+        case "location":
+            // 📍 in the chat: continue a trip that was waiting for "where are you?", otherwise say where the user is
+            if (ctx.state.awaiting === "origin" && ctx.location) {
+                const draft = ctx.state.draft ?? {};
+                return plan(ctx, { origin: { kind: "here" }, destination: restorePlace(ctx, draft.to), departAt: draft.departAt, prefs: draft.prefs ?? {} });
+            }
+            return whereAmI(ctx);
         case "ticket":
             return showTicket(ctx);
         case "bookings":
@@ -625,7 +1069,31 @@ const respondToAction = async (ctx, action) => {
         case "balance":
             return showBalance(ctx);
         default:
-            throw BadRequestExeption("action.type must be one of: choose, pay, plan, cancel, ticket, bookings, balance");
+            throw BadRequestExeption("action.type must be one of: choose, pay, plan, cancel, location, ticket, bookings, balance");
+    }
+};
+
+// المساعد الذكي (Claude) لو متفعّل، ولو حصل أي خطأ في الاتصال بيه نرجع للمساعد العادي
+const agentTools = { plan, chooseOption, payPending, showBalance, showBookings, showTicket, askCancel, doCancel };
+export { agentTools as chatTools };
+const respondSmart = async (ctx, text) => {
+    if (!aiEnabled()) return respondToText(ctx, text);
+    const snapshot = structuredClone(ctx.state);
+    try {
+        return await respondWithAgent(ctx, text, agentTools);
+    } catch (error) {
+        console.error("[chat-ai] falling back to the rule-based assistant:", error?.status ?? "", error?.message ?? error);
+        if (error?.afterTools) {
+            // اللي اتعمل (حجز/دفع) فضل زي ما هو؛ نعرض آخر نتيجة لو موجودة
+            const ui = error.ui;
+            return ui?.intent
+                ? { text: ui.text ?? tr(ctx.lang, "تمام.", "Done."), intent: ui.intent, data: ui.data ?? {}, suggestions: ui.suggestions ?? [], bookingId: ui.bookingId }
+                : reply(tr(ctx.lang, "حصلت مشكلة مؤقتة في المساعد الذكي، جرّب تاني.", "The smart assistant had a temporary problem, please try again."), "ai_error", {}, { suggestions: suggestionsFor(ctx.lang, "start") });
+        }
+        // نرجّع الحالة زي ما كانت (من غير محادثة الـ AI اللي فشلت) ونرد بالمساعد العادي
+        for (const k of Object.keys(ctx.state)) delete ctx.state[k];
+        Object.assign(ctx.state, snapshot);
+        return respondToText(ctx, text);
     }
 };
 
@@ -645,7 +1113,8 @@ const parseLocation = (location) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 21 || lat > 32 || lng < 24 || lng > 37) {
         throw BadRequestExeption("location must be { lat, lng } inside Egypt");
     }
-    return { lat, lng };
+    const accuracy = Number(location.accuracy);
+    return { lat, lng, ...(Number.isFinite(accuracy) && accuracy > 0 && { accuracy: Math.round(accuracy) }) };
 };
 
 export const sendMessage = async (user, body = {}) => {
@@ -658,17 +1127,19 @@ export const sendMessage = async (user, body = {}) => {
     }
     if (!text && !action) throw BadRequestExeption("text or action is required");
     const location = parseLocation(body.location);
+    // the site's language, used when the message has no text (e.g. the 📍 button) so the reply matches the page
+    const uiLang = ["ar", "en"].includes(body?.lang) ? body.lang : null;
 
     let conversation = await loadConversation(user, conversationId);
     if (conversation?.status === "closed") throw BadRequestExeption("This conversation is closed, start a new one");
-    conversation ??= await chatconversationmodel.create({ userId: user.id, language: text && !isArabic(text) ? "en" : "ar" });
+    conversation ??= await chatconversationmodel.create({ userId: user.id, language: text ? (isArabic(text) ? "ar" : "en") : uiLang ?? "ar" });
 
     const state = structuredClone(conversation.state ?? {});
     // الموقع بيتفكر نص ساعة عشان "عاوز اروح العتبة" بعد ما شارك موقعه في رسالة قبلها
     if (location) state.location = { ...location, at: Date.now() };
-    const remembered = state.location && Date.now() - state.location.at < LOCATION_TTL_MS ? { lat: state.location.lat, lng: state.location.lng } : null;
+    const remembered = state.location && Date.now() - state.location.at < LOCATION_TTL_MS ? { lat: state.location.lat, lng: state.location.lng, ...(state.location.accuracy && { accuracy: state.location.accuracy }) } : null;
 
-    const lang = text ? (isArabic(text) ? "ar" : "en") : conversation.language;
+    const lang = text ? (isArabic(text) ? "ar" : "en") : uiLang ?? conversation.language;
     const ctx = {
         user,
         lang,
@@ -685,7 +1156,7 @@ export const sendMessage = async (user, body = {}) => {
         data: { ...(action && { action }), ...(location && { location }) }
     });
 
-    const answer = action ? await respondToAction(ctx, action) : await respondToText(ctx, text);
+    const answer = action ? await respondToAction(ctx, action) : await respondSmart(ctx, text);
 
     const botMessage = await chatmessagemodel.create({
         conversationId: conversation.id,

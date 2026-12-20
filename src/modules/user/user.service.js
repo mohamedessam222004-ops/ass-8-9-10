@@ -14,7 +14,8 @@ export const profile=async(account)=>{
    return account
 }
 
-const UPDATABLE_FIELDS = ["firstName", "lastName", "username", "phone", "DOB", "image", "coverImage", "gender"]
+// the profile photo is changed only through PUT /user/avatar (type and size checked there)
+const UPDATABLE_FIELDS = ["firstName", "lastName", "username", "phone", "DOB", "coverImage", "gender"]
 
 export const updateProfile=async(user,data)=>{
 
@@ -37,8 +38,10 @@ export const updateProfile=async(user,data)=>{
       if (Number.isNaN(dob.getTime()) || dob > new Date()) throw BadRequestExeption("DOB must be a valid past date")
       update.DOB = dob
    }
-   if (update.coverImage !== undefined && (!Array.isArray(update.coverImage) || update.coverImage.some((i) => typeof i !== "string"))) {
-      throw BadRequestExeption("coverImage must be an array of strings")
+   // صور الغلاف: لينكات https بس (مفيش javascript: ولا data: ضخمة)، 5 بالكتير
+   if (update.coverImage !== undefined && (!Array.isArray(update.coverImage) || update.coverImage.length > 5 ||
+      update.coverImage.some((i) => typeof i !== "string" || i.length > 2048 || !/^https:\/\/[^\s<>"']+$/i.test(i)))) {
+      throw BadRequestExeption("coverImage must be up to 5 https image links")
    }
 
    const account = await findByIdAndUpdate({model:usermodel,id:user._id,update})
@@ -46,6 +49,32 @@ export const updateProfile=async(user,data)=>{
 }
 
 
+
+// Profile photo, stored in users.image (the same column that keeps the Google photo link of Google accounts).
+// The website crops and shrinks the picture to 256x256 before sending it, so a valid one is a few dozen KB.
+const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+const AVATAR_MAX_LENGTH = 400 * 1024
+
+// نوع الملف الحقيقي من أول بايتات الصورة (مش من الاسم اللي المستخدم كاتبه)
+const SIGNATURES = {
+   jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+   png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+   webp: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP"
+}
+
+export const setAvatar = async (user, image) => {
+   if (image !== null) {
+      if (typeof image !== "string") throw BadRequestExeption("image must be a JPEG, PNG or WebP picture (data URL)")
+      // الحجم الأول (قبل الـ regex) عشان نص ضخم ميستهلكش السيرفر
+      if (image.length > AVATAR_MAX_LENGTH) throw BadRequestExeption("image is too large (max 300 KB)")
+      const match = AVATAR_RE.exec(image)
+      if (!match) throw BadRequestExeption("image must be a JPEG, PNG or WebP picture (data URL)")
+      const bytes = Buffer.from(image.slice(image.indexOf(",") + 1), "base64")
+      if (bytes.length < 12 || !SIGNATURES[match[1]](bytes)) throw BadRequestExeption("The file is not a real JPEG, PNG or WebP picture")
+   }
+   await findByIdAndUpdate({ model: usermodel, id: user._id, update: { image } })
+   return { image }
+}
 
 export const listUsers = async ({ page, limit, q } = {}) => {
    const pagination = parsePagination({ page, limit })

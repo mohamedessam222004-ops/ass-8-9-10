@@ -4,13 +4,21 @@ import { sucsessresponse } from "../../common/utils/index.js";
 import { RoleEnum } from "../../common/enum/user.gender.js";
 import { bookJourney, listLines, searchJourneys, suggestPlaces } from "./journey.service.js";
 import { aiHealth, recommendJourneys } from "./ai.service.js";
-import { getPassByBooking, listMyPasses, listPassScans, scanPass } from "./pass.service.js";
+import { getPassByBooking, listMyPasses, listPassScans, scanPass, viewPassPublic } from "./pass.service.js";
+import { rateLimit } from "../../middleware/rateLimit.middleware.js";
 
 const router = Router();
 // عام: الخطوط والمحطات (عشان صفحة الخدمات تشتغل من غير تسجيل دخول)
 router.get("/lines", async (req, res) => {
     res.set("Cache-Control", "public, max-age=300");
     return sucsessresponse({ res, data: await listLines(req.query) });
+});
+// عام: صفحة الرحلة اللي بتفتح لما حد يعمل اسكان للـ QR بالموبايل (التوكن متشفّر، والرد تفاصيل الرحلة بس)
+// POST مش GET: عشان التوكن مايتسجلش في access logs
+router.post("/pass/view", rateLimit({ windowMs: 60_000, max: 30, name: "pass-view" }), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
+    return sucsessresponse({ res, data: await viewPassPublic(req.body?.token) });
 });
 router.use(authentication());
 

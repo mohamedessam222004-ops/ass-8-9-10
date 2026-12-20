@@ -7,11 +7,12 @@ import {
     ENC_KEY,
     OFFLINE_BUNDLE_HOURS,
     OFFLINE_MAX_SYNC_AGE_HOURS,
+    SCANNER_ANY_STATION,
     TICKET_CHECKIN_EARLY_MINUTES,
     TICKET_CHECKIN_LATE_MINUTES
 } from "../config.js";
 import { loadNetwork } from "../journey/network.js";
-import { buildPassPayload, isPassPayload, parsePassPayload } from "../journey/pass.crypto.js";
+import { buildGateToken, buildLegacyPassPayload, isPassPayload, parsePassPayload } from "../journey/pass.crypto.js";
 import { scanPass } from "../journey/pass.service.js";
 import { buildQrPayload, parseQrPayload } from "../ticket/qr.crypto.js";
 import { scanTicket } from "../ticket/ticket.service.js";
@@ -25,6 +26,8 @@ import { raiseFlag } from "../admin/fraud.service.js";
 //  3) قبل ما النت يقطع: GET /scanner/offline-bundle = قايمة موقّعة (Ed25519) بكل التذاكر والـ passes الصالحة
 //     لـ OFFLINE_BUNDLE_HOURS ساعة. القايمة فيها sha256 للـ QR بس (مش الـ QR نفسه)، فمحدش يقدر يطلع منها QR صالح.
 //     الجهاز بيتأكد من التوقيع بالمفتاح العام (GET /scanner/public-key)، وبيقارن sha256 للـ QR الممسوح.
+//     QR الرحلة الجديد = لينك فيه ITS3.<توكن متشفّر>: الجهاز بياخد الجزء من "ITS3." لآخره ويعمله sha256.
+//  3b) GET /scanner/revoked?since=<وقت> = الحجوزات اللي اتلغت (sha256 بتاعها) عشان الجهاز يرفضها فوراً حتى لو أوفلاين بالـ bundle القديم.
 //  4) لما النت يرجع: POST /scanner/sync بكل المسحات (بوقتها الحقيقي). السيرفر بيطبّقها بالترتيب بنفس القواعد،
 //     ولو مسحة اتقبلت أوفلاين وطلعت مستخدمة في مكان تاني = علامة تلاعب offline_conflict للأدمن.
 // =====================================================================
@@ -142,21 +145,47 @@ export const scannerAuth = () => async (req, res, next) => {
 const actorOf = (device) => ({ id: device.createdBy });
 
 const gateFor = (device, gate) => {
+    if (SCANNER_ANY_STATION) return "auto";
+    // "auto": السيرفر يحدد دخول ولا خروج من حالة التذكرة (لازم الجهاز يكون both)
+    if (gate === "auto") {
+        if (device.gate !== "both") throw BadRequestExeption(`This scanner is an ${device.gate} gate (auto needs a "both" gate)`);
+        return "auto";
+    }
     const g = gate ?? (device.gate === "both" ? undefined : device.gate);
     if (!["entry", "exit"].includes(g)) throw BadRequestExeption("gate must be entry or exit");
     if (device.gate !== "both" && device.gate !== g) throw BadRequestExeption(`This scanner is an ${device.gate} gate`);
     return g;
 };
 
+// الراكب جوه (دخل ومخرجش)؟ يبقى المسح ده خروج، غير كده دخول
+const autoGateOf = async (payload) => {
+    const select = (sql, replacements) => sequelize.query(sql, { replacements, type: sequelize.QueryTypes.SELECT });
+    if (isPassPayload(payload)) {
+        const parsed = parsePassPayload(payload);
+        if (!parsed) return "entry";
+        const [row] = await select(
+            `SELECT 1 AS inside FROM journey_pass_legs WHERE "passId" = :id AND "enteredAt" IS NOT NULL AND "exitedAt" IS NULL LIMIT 1`,
+            { id: parsed.passId }
+        );
+        return row ? "exit" : "entry";
+    }
+    const parsed = parseQrPayload(payload);
+    if (!parsed) return "entry";
+    const [row] = await select(`SELECT status FROM tickets WHERE id = :id`, { id: parsed.ticketId });
+    return row?.status === "entered" ? "exit" : "entry";
+};
+
 // ---------------------------------------------------------------- مسح أونلاين من الجهاز
+// جهاز من غير محطة (stationId = null) بيقبل أي محطة: السيرفر بيتأكد بس إن التذكرة موجودة ومدفوعة وصالحة ومش مستخدمة
 export const scanFromDevice = async (device, body = {}, { at } = {}) => {
     const { payload } = body ?? {};
     if (typeof payload !== "string" || !payload.trim()) throw BadRequestExeption("payload is required");
-    const gate = gateFor(device, body.gate);
+    let gate = gateFor(device, body.gate);
+    if (gate === "auto") gate = await autoGateOf(payload);
     if (isPassPayload(payload)) {
-        return { kind: "journey_pass", ...(await scanPass(actorOf(device), { payload, gate, ...(device.stationId !== null && { stationId: Number(device.stationId) }) }, { at })) };
+        return { kind: "journey_pass", open: true, ...(await scanPass(actorOf(device), { payload, gate, ...(!SCANNER_ANY_STATION && device.stationId !== null && { stationId: Number(device.stationId) }) }, { at })) };
     }
-    return { kind: "ticket", ...(await scanTicket(actorOf(device), { payload, gate }, { at })) };
+    return { kind: "ticket", open: true, gate, ...(await scanTicket(actorOf(device), { payload, gate }, { at })) };
 };
 
 // ---------------------------------------------------------------- الـ bundle الأوفلاين
@@ -203,7 +232,9 @@ export const offlineBundle = async (device, query = {}) => {
     const entries = [
         ...passes.map((p) => ({
             kind: "journey_pass",
-            qrHash: sha256(buildPassPayload(p.id, p.nonce)),
+            qrHash: sha256(buildGateToken(p.id, p.nonce)),
+            // QR اتحفظ قبل التحديث (ITS2) لسه مقبول
+            legacyQrHash: sha256(buildLegacyPassPayload(p.id, p.nonce)),
             validFrom: p.validFrom,
             validUntil: p.validUntil,
             entered: Boolean(p.enteredAt),
@@ -229,7 +260,7 @@ export const offlineBundle = async (device, query = {}) => {
         gate: device.gate,
         generatedAt: now,
         validUntil: until,
-        hashAlgorithm: "sha256(qr payload text)",
+        hashAlgorithm: "sha256(gate token): for a journey QR link the text from 'ITS3.' to the end, otherwise the whole QR text",
         entries
     });
     return {
@@ -240,11 +271,34 @@ export const offlineBundle = async (device, query = {}) => {
         signature: crypto.sign(null, Buffer.from(content), privateKey).toString("base64"),
         counts: { journeyPasses: passes.length, tickets: tickets.length },
         rules: [
-            "Hash the scanned QR text with sha256 and look it up in entries",
-            "Accept entry only between validFrom and validUntil (a journey pass that was already entered stays valid until its last exit)",
+            "If the scanned text contains 'ITS3.', take it from 'ITS3.' to the end (a journey QR is a link with the token after #); otherwise use the whole text",
+            "sha256 that text and look it up in entries (qrHash, or legacyQrHash for older ITS2 QR codes)",
+            "Call GET /scanner/revoked?since=<last check> every minute while online and drop the hashes it returns (cancelled bookings)",
+            "Accept entry only between validFrom and validUntil (a journey pass that was already entered stays valid until its exit)",
+            "A journey pass is scanned twice only: one entry at the first station and one exit at the final station. Changing lines in between needs no scan, and the exit ends the whole journey",
             "Keep a local list of what you accepted so the same QR is not accepted twice at this device",
             "Upload every scan with POST /scanner/sync as soon as the network is back"
         ]
+    };
+};
+
+// ---------------------------------------------------------------- الحجوزات اللي اتلغت (عشان الأجهزة الأوفلاين ترفضها فوراً)
+export const revokedSince = async (device, query = {}) => {
+    const fallback = new Date(Date.now() - OFFLINE_BUNDLE_HOURS * HOUR);
+    let since = query.since ? new Date(query.since) : fallback;
+    if (Number.isNaN(since.getTime())) throw BadRequestExeption("since must be a valid date-time");
+    if (since < fallback) since = fallback;
+    const now = new Date();
+    const rows = await sequelize.query(
+        `SELECT p.id, p.nonce, p."updatedAt" FROM journey_passes p
+          WHERE p.status = 'cancelled' AND p."updatedAt" >= :since AND p."validUntil" > :now
+          ORDER BY p."updatedAt" ASC LIMIT 5000`,
+        { replacements: { since, now }, type: sequelize.QueryTypes.SELECT }
+    );
+    return {
+        checkedAt: now,
+        revoked: rows.map((p) => ({ qrHash: sha256(buildGateToken(p.id, p.nonce)), legacyQrHash: sha256(buildLegacyPassPayload(p.id, p.nonce)), cancelledAt: p.updatedAt })),
+        next: "Call again with since=checkedAt"
     };
 };
 
@@ -274,7 +328,7 @@ export const syncOfflineScans = async (device, body = {}) => {
     const items = scans.map((s, i) => {
         if (!s || typeof s !== "object") throw BadRequestExeption(`scans[${i}] is invalid`);
         if (!isUuid(s.id)) throw BadRequestExeption(`scans[${i}].id must be a UUID generated by the device`);
-        if (typeof s.payload !== "string" || !s.payload.trim() || s.payload.length > 200) throw BadRequestExeption(`scans[${i}].payload is required`);
+        if (typeof s.payload !== "string" || !s.payload.trim() || s.payload.length > 300) throw BadRequestExeption(`scans[${i}].payload is required`);
         const at = new Date(s.scannedAt);
         if (Number.isNaN(at.getTime())) throw BadRequestExeption(`scans[${i}].scannedAt must be a valid date-time`);
         if (at.getTime() > now + 2 * 60000) throw BadRequestExeption(`scans[${i}].scannedAt is in the future`);
@@ -292,7 +346,7 @@ export const syncOfflineScans = async (device, body = {}) => {
             continue;
         }
         let result = "accepted";
-        let reason = s.gate === "entry" ? "entered" : "exited";
+        let reason = s.gate === "exit" ? "exited" : "entered";
         let kind = isPassPayload(s.payload) ? "journey_pass" : "ticket";
         const tooOld = now - s.at.getTime() > OFFLINE_MAX_SYNC_AGE_HOURS * HOUR;
         if (tooOld) {

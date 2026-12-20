@@ -3,7 +3,9 @@
 //   + تقارير الأدمن + كشف التلاعب + أجهزة المسح والتحقق أوفلاين
 // محتاج السيرفر (npm run start:dev) وخدمة الـ AI (npm run ai:start) شغالين.
 // تشغيل:  npm run test:features
+import { adminLogin } from "./lib/admin-login.mjs";
 import crypto from "node:crypto";
+import { completeProfile } from "./test-profile.mjs";
 import fs from "node:fs";
 import pg from "pg";
 
@@ -33,11 +35,14 @@ await db.connect();
 const make = async (n) => {
     const email = `${n}${Date.now()}${Math.floor(Math.random() * 1e4)}@feat.com`;
     await api("POST", "/auth/signup", { email, password: "Pass12345", username: `User${n} Feat`, phone: "01000000000" });
-    return { email, token: (await api("POST", "/auth/login", { email, password: "Pass12345" })).d?.access_token };
+    const token = (await api("POST", "/auth/login", { email, password: "Pass12345" })).d?.access_token;
+    if (token) await completeProfile(B, token);
+    return { email, token };
 };
 const a = await make("a"), b = await make("b"), adm = await make("adm");
 await db.query("UPDATE users SET role = 1 WHERE email = $1", [adm.email]);
-adm.token = (await api("POST", "/auth/login", { email: adm.email, password: "Pass12345" })).d.access_token;
+// الأدمن بيدخل من admin-api بالباسورد + كود الموبايل (TOTP)
+adm.token = (await adminLogin(adm.email, "Pass12345")).access_token;
 const card = await api("POST", "/payment/methods", { token: "tok_visa" }, a.token);
 await api("POST", "/payment/wallet/topup", { amount: 3000, paymentMethodId: card.d?.id }, a.token);
 
@@ -62,7 +67,7 @@ const chatBookingId = r.d?.reply?.data?.booking?.id;
 ok("سعر الحجز = سعر الاقتراح", r.d?.reply?.data?.booking?.totalCost === firstPrice, { firstPrice, booked: r.d?.reply?.data?.booking?.totalCost });
 r = await chat("ادفع من المحفظة", { conversationId: conv });
 say("user: ادفع من المحفظة", r);
-ok("الدفع نجح وبيرجع QR واحد للرحلة", r.d?.reply?.intent === "ticket" && r.d.reply.data.pass?.qr?.payload?.startsWith("ITS2."), r.j);
+ok("الدفع نجح وبيرجع QR واحد للرحلة", r.d?.reply?.intent === "ticket" && /#ITS3\./.test(r.d.reply.data.pass?.qr?.payload ?? ""), r.j);
 const passPayload = r.d?.reply?.data?.pass?.qr?.payload;
 ok("الحجز بقى confirmed", (await api("GET", `/booking/${chatBookingId}`, null, a.token)).d?.status === "confirmed");
 
@@ -86,7 +91,7 @@ say("user (en)", r);
 const dep = r.d?.reply?.data?.options?.[0]?.departureTime;
 const cairoHour = dep && Number(new Date(dep).toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit" }));
 ok("فهم بكرة الساعة 8 الصبح", r.d?.reply?.intent === "trip_options" && new Date(dep) - Date.now() > 6 * 3600e3 && cairoHour >= 8 && cairoHour <= 9, { dep, cairoHour });
-ok("الرد بالإنجليزي", /I found/.test(r.d?.reply?.text ?? ""));
+ok("الرد بالإنجليزي", /Your best route/.test(r.d?.reply?.text ?? ""));
 
 console.log("\n   أخطاء كتابة + المفضلة + الأزرار");
 r = await chat("عاوز اروح العتبا من حلوان");
@@ -110,7 +115,7 @@ ok("تذكرتي", (await chat("فين تذكرتي", { conversationId: conv2 })
 r = await chat("الغي الحجز", { conversationId: conv2 });
 ok("الإلغاء بيطلب تأكيد", r.d?.reply?.intent === "confirm_cancel" && r.d.reply.data.bookingId === bookingToCancel, r.j);
 r = await chat("ايوه", { conversationId: conv2 });
-ok("رحلة قربت (أقل من ساعة): الإلغاء بيترفض برسالة واضحة", r.d?.reply?.intent === "cancel_failed" && /60 minutes/.test(r.d.reply.text), r.j);
+ok("رحلة قربت بس الراكب ما دخلش البوابة: الإلغاء مسموح (القاعدة الجديدة: مفيش حد وقت)", r.d?.reply?.intent === "cancelled", r.j);
 r = await chat("عاوز اروح الجيزة من حلوان بكرة الساعة 10 الصبح");
 const conv4 = r.d?.conversationId;
 r = await chat("احجز 1 وادفع من المحفظة", { conversationId: conv4 });
@@ -120,7 +125,7 @@ await chat("الغي الحجز", { conversationId: conv4 });
 r = await chat("ايوه", { conversationId: conv4 });
 const walletAfter = Number((await api("GET", "/payment/wallet", null, a.token)).d?.balance);
 ok("إلغاء رحلة بكرة + الفلوس رجعت المحفظة", r.d?.reply?.intent === "cancelled" && (await api("GET", `/booking/${tomorrowBooking}`, null, a.token)).d?.status === "cancelled" && walletAfter > walletBefore, { reply: r.d?.reply?.text, walletBefore, walletAfter });
-ok("رسالة مش مفهومة", (await chat("ازيك يا عم")).d?.reply?.intent === "unknown");
+ok("رسالة مش مفهومة أو دردشة", /^(unknown|smalltalk)/.test((await chat("ازيك يا عم")).d?.reply?.intent ?? ""));
 ok("تحية", (await chat("السلام عليكم")).d?.reply?.intent === "greeting");
 ok("سؤال شائع (الاسترجاع)", (await chat("ازاي الاسترجاع بيتم؟")).d?.reply?.intent === "faq_refund");
 ok("محادثة يوزر تاني مش متاحة", (await api("GET", `/chat/conversations/${conv}`, null, b.token)).s === 404);
@@ -199,16 +204,18 @@ ok("الجهاز بيتعرف بمفتاحه", (await api("GET", "/scanner/me", 
 r = await chat("عاوز اروح العتبة من حلوان");
 r = await chat("احجز 1 وادفع من المحفظة", { conversationId: r.d?.conversationId });
 const offlinePayload = r.d?.reply?.data?.pass?.qr?.payload;
-ok("حجز للاختبار الأوفلاين", offlinePayload?.startsWith("ITS2."), r.j);
+ok("حجز للاختبار الأوفلاين", /#ITS3\./.test(offlinePayload ?? ""), r.j);
 
 const bundle = await api("GET", "/scanner/offline-bundle", null, null, key);
 const pk = (await api("GET", "/scanner/public-key")).d?.publicKey;
 const validSig = bundle.d && crypto.verify(null, Buffer.from(bundle.d.content), crypto.createPublicKey(pk), Buffer.from(bundle.d.signature, "base64"));
 ok("الـ bundle موقّع والتوقيع سليم (Ed25519)", validSig, bundle.j);
 const content = bundle.d ? JSON.parse(bundle.d.content) : { entries: [] };
-const hash = crypto.createHash("sha256").update(offlinePayload ?? "").digest("hex");
+// الجهاز بيعمل hash للجزء من ITS3. لآخره (التوكن المتشفّر)
+const gateToken = (offlinePayload ?? "").slice((offlinePayload ?? "").indexOf("ITS3."));
+const hash = crypto.createHash("sha256").update(gateToken).digest("hex");
 ok("الـ QR موجود في الـ bundle كـ hash", content.entries.some((e) => e.qrHash === hash));
-ok("الـ bundle مفيهوش QR نفسه", !bundle.d?.content.includes(offlinePayload ?? "@@"));
+ok("الـ bundle مفيهوش QR نفسه", !bundle.d?.content.includes(gateToken || "@@"));
 const tampered = bundle.d && crypto.verify(null, Buffer.from(bundle.d.content.replace("journey_pass", "journey_pasX")), crypto.createPublicKey(pk), Buffer.from(bundle.d.signature, "base64"));
 ok("أي تعديل في الـ bundle بيبوّظ التوقيع", tampered === false);
 
@@ -223,7 +230,11 @@ ok("نفس الـ QR اتقبل أوفلاين في جهاز تاني = تعار
 flags = await api("GET", "/admin/fraud/flags?rule=offline_conflict", null, adm.token);
 ok("علامة offline_conflict للأدمن", flags.d?.flags?.some((x) => x.details?.deviceId === dev.d?.device?.id), flags.j);
 const online = await api("POST", "/scanner/scan", { payload: offlinePayload, gate: "exit" }, null, key);
-ok("مسح أونلاين من الجهاز (خروج)", online.s === 200 && online.d?.result === "accepted", online.j);
+ok("مسح أونلاين من الجهاز (خروج)", online.s === 200 && online.d?.result === "accepted" && online.d.open === true, online.j);
+ok("الجهاز يقبل التوكن لوحده من غير اللينك", (await api("POST", "/scanner/scan", { payload: gateToken, gate: "entry" }, null, key)).s !== 400);
+const revoked = await api("GET", "/scanner/revoked?since=" + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()), null, null, key);
+ok("قايمة الحجوزات الملغية للأجهزة", revoked.s === 200 && Array.isArray(revoked.d?.revoked) && revoked.d.checkedAt, revoked.j);
+ok("since غلط مرفوض (400)", (await api("GET", "/scanner/revoked?since=nope", null, null, key)).s === 400);
 ok("وقت في المستقبل مرفوض (400)", (await api("POST", "/scanner/sync", { scans: [{ id: crypto.randomUUID(), payload: offlinePayload, gate: "entry", scannedAt: new Date(Date.now() + 3600e3).toISOString() }] }, null, key)).s === 400);
 await api("PATCH", `/admin/scanners/${dev.d?.device?.id}`, { isActive: false }, adm.token);
 ok("جهاز موقوف مرفوض (401)", (await api("GET", "/scanner/me", null, null, key)).s === 401);

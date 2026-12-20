@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, CircleMarker, Tooltip, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 
+// Coarse outline of Egypt for the "is this point inside Egypt?" check (NOT an official border dataset).
+// Coordinates are [latitude, longitude]. The Gulf of Suez / Red Sea are cut with straight lines.
 const EGYPT_OUTLINE = [
   [31.57,25.15],[31.35,27.2],[31.2,29.9],[31.5,31.8],[31.27,32.3],[31.22,34.27],
   [29.5,34.95],[27.7,34.45],[28.35,33.3],[27.26,34.05],[26.1,34.5],[25.07,35.1],
@@ -38,6 +40,7 @@ function MapClickHandler({ onPick, enabled }) {
   });
   return null;
 }
+// Moves the map only when `target` changes (the old version re-centred the map on every re-render).
 function MapFocus({ target }) {
   const map = useMap();
   useEffect(() => { if (target) map.setView(target, 13); }, [target, map]);
@@ -51,6 +54,7 @@ function FitRoute({ points }) {
 
 const MODE_COLOR = { metro: "#e53935", monorail: "#8e24aa", lrt: "#fb8c00", brt: "#1e88e5", hsr: "#00897b", enr: "#6d4c41" };
 
+// Turns one route into drawable pieces. `dashed` pieces are walking / taxi / interchange links.
 function routeGeometry(route, source, destination) {
   const pieces = [];
   (route.legs || []).forEach((leg, i) => {
@@ -76,7 +80,14 @@ export default function App() {
     const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
     return d.toISOString().slice(0,16);
   });
-  const [weights, setWeights] = useState({ time_weight: 0.8, cost_weight: 0.1, transfer_weight: 0.1, distance_weight: 0 });
+  // User selects one route priority. Convert it to one-hot weights for the existing API.
+  const [priority, setPriority] = useState("time");
+  const weights = useMemo(() => ({
+    time_weight: priority === "time" ? 1 : 0,
+    cost_weight: priority === "cost" ? 1 : 0,
+    transfer_weight: priority === "transfers" ? 1 : 0,
+    distance_weight: 0,
+  }), [priority]);
   const [routes, setRoutes] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [assumptions, setAssumptions] = useState(null);
@@ -85,6 +96,88 @@ export default function App() {
   const mapCenter = [26.8, 30.8];
   const [focus, setFocus] = useState(null);
   const [selected, setSelected] = useState(0);
+  const [sourceSearch, setSourceSearch] = useState("");
+  const [destinationSearch, setDestinationSearch] = useState("");
+  const [sourceResults, setSourceResults] = useState([]);
+  const [destinationResults, setDestinationResults] = useState([]);
+  const [searchingSource, setSearchingSource] = useState(false);
+  const [searchingDestination, setSearchingDestination] = useState(false);
+  const [tracking, setTracking] = useState(false);
+  const watchIdRef = useRef(null);
+  const lastAutoRefreshRef = useRef(0);
+  const lastAutoPointRef = useRef(null);
+  const latestStateRef = useRef({ source, destination, departure, weights, routes, tracking });
+  const requestInFlightRef = useRef(false);
+
+  useEffect(() => {
+    latestStateRef.current = { source, destination, departure, weights, routes, tracking };
+  }, [source, destination, departure, weights, routes, tracking]);
+
+  function distanceMeters(a, b) {
+    if (!a || !b) return Infinity;
+    const toRad = v => v * Math.PI / 180;
+    const dLat = toRad(b[0] - a[0]), dLon = toRad(b[1] - a[1]);
+    const lat1 = toRad(a[0]), lat2 = toRad(b[0]);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    return 6371000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+
+  async function requestRoutes(originPoint, destinationPoint, depart, pref, automatic = false) {
+    if (!originPoint || !destinationPoint || requestInFlightRef.current) return;
+    requestInFlightRef.current = true;
+    if (!automatic) setBusy(true);
+    try {
+      const body = {
+        origin: { lat: originPoint[0], lon: originPoint[1] },
+        destination: { lat: destinationPoint[0], lon: destinationPoint[1] },
+        departure_time: depart.length === 16 ? `${depart}:00` : depart,
+        preferences: pref
+      };
+      const response = await fetch("/api/recommend", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.detail || data.message || `HTTP ${response.status}`;
+        const text = typeof detail === "string" ? detail
+          : Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join("، ")
+          : detail.message ? `${detail.message}${detail.matches ? ` (${detail.matches.join(", ")})` : ""}` : JSON.stringify(detail);
+        throw new Error(text);
+      }
+      setRoutes(data.routes || []);
+      setWarnings(data.warnings || []);
+      setAssumptions(data.assumptions || null);
+      if (!data.routes?.length && !automatic) setError("الخدمة استقبلت الطلب لكن لم تجد مسارات. جرّب نقطة أقرب لمحطات النقل.");
+      else if (automatic) setError("");
+    } catch (e) {
+      if (!automatic) setError(`تعذر جلب المسارات: ${e.message}. تأكد أن AI Service تعمل على localhost:8000.`);
+    } finally {
+      requestInFlightRef.current = false;
+      if (!automatic) setBusy(false);
+    }
+  }
+
+  function stopTracking() {
+    if (watchIdRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    setTracking(false);
+  }
+
+  useEffect(() => () => {
+    if (watchIdRef.current != null && navigator.geolocation) navigator.geolocation.clearWatch(watchIdRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!tracking) return;
+    const timer = setInterval(() => {
+      const s = latestStateRef.current;
+      if (s.source && s.destination && s.routes.length) requestRoutes(s.source, s.destination, s.departure, s.weights, true);
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [tracking]);
+
 
   const formatCoord = (p) => p ? `${p[0].toFixed(5)}, ${p[1].toFixed(5)}` : "Not selected";
 
@@ -104,26 +197,83 @@ export default function App() {
   }
 
   function useMyLocation() {
+    if (tracking) { stopTracking(); return; }
     setError("");
-    if (!navigator.geolocation) {
-      setError("المتصفح لا يدعم تحديد الموقع.");
+    if (!navigator.geolocation) { setError("المتصفح لا يدعم تحديد الموقع."); return; }
+    const handlePosition = ({ coords }) => {
+      const p = [coords.latitude, coords.longitude];
+      if (!pointInPolygon(p, EGYPT_OUTLINE)) {
+        setError("موقعك الحالي يبدو خارج حدود مصر. اختار نقطة البداية يدويًا على الخريطة.");
+        stopTracking();
+        return;
+      }
+      const previous = lastAutoPointRef.current;
+      setSource(p);
+      setSourceLabel("GPS location (live)");
+      if (!previous || distanceMeters(previous, p) > 150) setFocus(p);
+      const movedEnough = !previous || distanceMeters(previous, p) >= 150;
+      const timeReady = Date.now() - lastAutoRefreshRef.current >= 20000;
+      lastAutoPointRef.current = p;
+      if (movedEnough && timeReady) {
+        lastAutoRefreshRef.current = Date.now();
+        const s = latestStateRef.current;
+        if (s.destination && s.routes.length) requestRoutes(p, s.destination, s.departure, s.weights, true);
+      }
+    };
+    setTracking(true);
+    setSourceLabel("جاري تحديد موقعك...");
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      handlePosition,
+      (e) => {
+        setError(e.code === 1 ? "اسمح للمتصفح باستخدام الموقع من إعدادات الموقع." : "تعذر تحديث موقعك. جرّب اختيار البداية من الخريطة.");
+        stopTracking();
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+    );
+  }
+
+  async function searchPlace(query, type) {
+    const isSource = type === "source";
+    const setBusySearch = isSource ? setSearchingSource : setSearchingDestination;
+    const setResults = isSource ? setSourceResults : setDestinationResults;
+    setError("");
+    if (!query.trim()) {
+      setError("اكتب اسم المكان الأول.");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const p = [coords.latitude, coords.longitude];
-        if (!pointInPolygon(p, EGYPT_OUTLINE)) {
-          setError("موقعك الحالي يبدو خارج حدود مصر. اختار نقطة البداية يدويًا على الخريطة.");
-          return;
-        }
-        setSource(p);
-        setSourceLabel("GPS location");
-        setFocus(p);
-        setPickMode("destination");
-      },
-      (e) => setError(e.code === 1 ? "اسمح للمتصفح باستخدام الموقع من إعدادات الموقع." : "تعذر تحديد موقعك. جرّب اختيار البداية من الخريطة."),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
-    );
+    setBusySearch(true);
+    setResults([]);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=eg&limit=5&addressdetails=1&q=${encodeURIComponent(query.trim())}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("تعذر البحث عن المكان.");
+      const results = await response.json();
+      const valid = results.map(item => ({
+        label: item.display_name,
+        point: [Number(item.lat), Number(item.lon)]
+      })).filter(item => pointInPolygon(item.point, EGYPT_OUTLINE));
+      setResults(valid);
+      if (!valid.length) setError("ملقيناش المكان داخل نطاق مصر. جرّب اسم أوضح أو اختاره على الخريطة.");
+    } catch (e) {
+      setError("تعذر البحث عن المكان حاليًا. تقدر تختاره مباشرة من الخريطة.");
+    } finally {
+      setBusySearch(false);
+    }
+  }
+
+  function selectSearchResult(result, type) {
+    if (type === "source") {
+      setSource(result.point);
+      setSourceLabel(result.label);
+      setSourceResults([]);
+    } else {
+      setDestination(result.point);
+      setDestinationLabel(result.label);
+      setDestinationResults([]);
+    }
+    setFocus(result.point);
+    setPickMode(type === "source" ? "destination" : "source");
+    setError("");
   }
 
   async function findRoutes() {
@@ -131,40 +281,8 @@ export default function App() {
     setRoutes([]);
     setWarnings([]);
     setSelected(0);
-    if (!source || !destination) {
-      setError("حدد نقطة البداية والوجهة أولًا.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const body = {
-        origin: { lat: source[0], lon: source[1] },
-        destination: { lat: destination[0], lon: destination[1] },
-        departure_time: departure.length === 16 ? `${departure}:00` : departure,
-        preferences: weights
-      };
-      const response = await fetch("/api/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const detail = data.detail || data.message || `HTTP ${response.status}`;
-        const text = typeof detail === "string" ? detail
-          : Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join("، ")
-          : detail.message ? `${detail.message}${detail.matches ? ` (${detail.matches.join(", ")})` : ""}` : JSON.stringify(detail);
-        throw new Error(text);
-      }
-      setRoutes(data.routes || []);
-      setWarnings(data.warnings || []);
-      setAssumptions(data.assumptions || null);
-      if (!data.routes?.length) setError("الخدمة استقبلت الطلب لكن لم تجد مسارات. جرّب نقطة أقرب لمحطات النقل.");
-    } catch (e) {
-      setError(`تعذر جلب المسارات: ${e.message}. تأكد أن AI Service تعمل على localhost:8000.`);
-    } finally {
-      setBusy(false);
-    }
+    if (!source || !destination) { setError("حدد نقطة البداية والوجهة أولًا."); return; }
+    await requestRoutes(source, destination, departure, weights, false);
   }
 
   const mapMarkers = useMemo(() => ({ source, destination }), [source, destination]);
@@ -186,12 +304,28 @@ export default function App() {
           <div className="location-card">
             <div className="loc-icon start">A</div>
             <div className="loc-content"><strong>Source · نقطة البداية</strong><span>{sourceLabel}</span><small>{formatCoord(source)}</small></div>
-            <button className="secondary" onClick={useMyLocation}>◎ موقعي</button>
+            <button className="secondary" onClick={useMyLocation}>{tracking ? "■ إيقاف التتبع" : "◎ موقعي"}</button>
+          </div>
+          <div className="place-search">
+            <label className="field-label">أو ابحث عن نقطة البداية بالاسم</label>
+            <div className="search-row">
+              <input className="field" value={sourceSearch} onChange={e => setSourceSearch(e.target.value)} placeholder="مثال: محطة رمسيس، جامعة القاهرة" onKeyDown={e => e.key === "Enter" && searchPlace(sourceSearch, "source")} />
+              <button className="secondary" onClick={() => searchPlace(sourceSearch, "source")} disabled={searchingSource}>{searchingSource ? "بحث..." : "بحث"}</button>
+            </div>
+            {sourceResults.map((result, i) => <button className="search-result" key={i} onClick={() => selectSearchResult(result, "source")}>{result.label}</button>)}
           </div>
           <div className="location-card">
             <div className="loc-icon end">B</div>
             <div className="loc-content"><strong>Destination · الوجهة</strong><span>{destinationLabel || "اضغط على الخريطة لاختيار الوجهة"}</span><small>{formatCoord(destination)}</small></div>
             <button className="secondary" onClick={() => setPickMode("destination")}>اختار</button>
+          </div>
+          <div className="place-search">
+            <label className="field-label">أو ابحث عن الوجهة بالاسم</label>
+            <div className="search-row">
+              <input className="field" value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} placeholder="مثال: مول مصر، مكتبة الإسكندرية" onKeyDown={e => e.key === "Enter" && searchPlace(destinationSearch, "destination")} />
+              <button className="secondary" onClick={() => searchPlace(destinationSearch, "destination")} disabled={searchingDestination}>{searchingDestination ? "بحث..." : "بحث"}</button>
+            </div>
+            {destinationResults.map((result, i) => <button className="search-result" key={i} onClick={() => selectSearchResult(result, "destination")}>{result.label}</button>)}
           </div>
 
           <div className="pick-switch">
@@ -205,15 +339,18 @@ export default function App() {
           <label className="field-label">موعد التحرك</label>
           <input className="field" type="datetime-local" value={departure} onChange={e => setDeparture(e.target.value)} />
 
-          <div className="section-heading compact"><div><span className="step">02</span><h2>أولويات الرحلة</h2></div></div>
-          <div className="weight-row"><label>الوقت <b>{Math.round(weights.time_weight*100)}%</b></label><input type="range" min="0" max="100" value={weights.time_weight*100} onChange={e => { const v=Number(e.target.value)/100; setWeights(w=>({...w,time_weight:v,cost_weight:1-v-w.transfer_weight-w.distance_weight})); }}/></div>
-          <div className="weight-row"><label>التكلفة <b>{Math.round(weights.cost_weight*100)}%</b></label><input type="range" min="0" max="100" value={weights.cost_weight*100} onChange={e => { const v=Number(e.target.value)/100; setWeights(w=>({...w,cost_weight:v,time_weight:1-v-w.transfer_weight-w.distance_weight})); }}/></div>
-          <div className="weight-row"><label>عدد التحويلات <b>{Math.round(weights.transfer_weight*100)}%</b></label><input type="range" min="0" max="100" value={weights.transfer_weight*100} onChange={e => { const v=Number(e.target.value)/100; setWeights(w=>({...w,transfer_weight:v,time_weight:1-v-w.cost_weight-w.distance_weight})); }}/></div>
-          <p className="hint">الأوزان تتغير معًا ليكون مجموعها 100%. المسافة وزنها 0% حاليًا.</p>
+          <div className="section-heading compact"><div><span className="step">02</span><h2>أولوية الرحلة</h2></div></div>
+          <p className="hint">اختار المعيار الأهم بالنسبة لك، وسيتم ترتيب المسارات بناءً عليه.</p>
+          <div className="switch-buttons priority-buttons">
+            <button type="button" className={priority === "time" ? "active" : ""} onClick={() => setPriority("time")}>⏱ الأسرع</button>
+            <button type="button" className={priority === "cost" ? "active" : ""} onClick={() => setPriority("cost")}>💰 الأوفر</button>
+            <button type="button" className={priority === "transfers" ? "active" : ""} onClick={() => setPriority("transfers")}>🔄 أقل تحويلات</button>
+          </div>
 
           <button className="primary" onClick={findRoutes} disabled={busy}>{busy ? "جاري البحث..." : "ابحث عن أفضل المسارات  →"}</button>
           {error && <div className="alert">{error}</div>}
           <p className="privacy">لن يتم تحديد موقعك إلا بعد الضغط على زر «موقعي» وموافقتك من المتصفح.</p>
+          {tracking && <p className="hint live-status">● تتبع الموقع مباشر — تحديث تلقائي للمسارات عند الحركة وبشكل دوري.</p>}
         </section>
 
         <section className="map-panel">

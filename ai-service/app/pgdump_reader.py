@@ -49,4 +49,3 @@ if __name__=='__main__':
     r,comp,toc=read_toc(sys.argv[1]); print('ver',r.maj,r.min,'comp',comp,'entries',len(toc))
     for e in toc:
         if e['desc']=='TABLE DATA': print(e['tag'],e['off'])
-

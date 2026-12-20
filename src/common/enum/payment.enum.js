@@ -35,7 +35,8 @@ export const WalletTransactionTypeEnum = {
 export const WalletTransactionReasonEnum = {
     TOPUP: "topup",
     BOOKING_PAYMENT: "booking_payment",
-    REFUND: "refund"
+    REFUND: "refund",
+    LOYALTY_REWARD: "loyalty_reward"   // كل 100 نقطة = 10 جنيه في المحفظة
 }
 
 export const InvoiceStatusEnum = {

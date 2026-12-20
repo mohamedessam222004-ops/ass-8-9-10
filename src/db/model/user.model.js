@@ -82,6 +82,17 @@ export const usermodel = sequelize.define(
         DOB: {
             type: DataTypes.DATE,
         },
+        // الرقم القومي متشفر (AES) + hash عشان نمنع نفس الرقم على حسابين. عمره ما بيرجع في الـ API
+        nationalId: {
+            type: DataTypes.TEXT,
+        },
+        nationalIdHash: {
+            type: DataTypes.STRING(64),
+            unique: true,
+        },
+        nationalIdLast4: {
+            type: DataTypes.STRING(4),
+        },
 
         confirmEmail: {
             type: DataTypes.DATE,
@@ -124,6 +135,28 @@ export const usermodel = sequelize.define(
             type: DataTypes.BOOLEAN,
             allowNull: false,
             defaultValue: true,
+        },
+
+        // قفل الحساب بعد المحاولات الغلط (الباسورد أو كود التحقق بخطوتين)
+        failedLoginAttempts: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+        },
+        lockedUntil: {
+            type: DataTypes.DATE,
+        },
+
+        // التحقق بخطوتين (TOTP) للأدمن: السر متشفر (AES-GCM) وعمره ما بيرجع في الـ API
+        mfaSecret: {
+            type: DataTypes.TEXT,
+        },
+        mfaEnabledAt: {
+            type: DataTypes.DATE,
+        },
+        // آخر خطوة وقت (30 ثانية) اتقبلت: نفس الكود ميتقبلش مرتين
+        mfaLastStep: {
+            type: DataTypes.BIGINT,
         },
 
         username: {
@@ -175,5 +208,11 @@ export const usermodel = sequelize.define(
 usermodel.prototype.toJSON = function () {
     const values = { ...this.get({ plain: true }) };
     delete values.password;
+    delete values.nationalId;
+    delete values.nationalIdHash;
+    delete values.mfaSecret;
+    delete values.mfaLastStep;
+    delete values.failedLoginAttempts;
+    delete values.lockedUntil;
     return values;
 };

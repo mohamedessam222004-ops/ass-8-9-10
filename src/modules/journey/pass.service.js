@@ -5,11 +5,15 @@ import {
     bookingmodel,
     bookingsegmentmodel,
     bookingsegmentstopmodel,
+    bookingstatushistorymodel,
     journeypasslegmodel,
     journeypassmodel,
     journeypassscanmodel,
     passengermodel,
-    ticketmodel
+    routemodel,
+    stationmodel,
+    ticketmodel,
+    usermodel
 } from "../../db/model/index.js";
 import { BookingStatusEnum, RoleEnum, TicketStatusEnum } from "../../common/enum/index.js";
 import { BadRequestExeption, conflictExeption, NotfoundExeption } from "../../common/exceptions/error.exceptions.js";
@@ -17,6 +21,7 @@ import { isUuid } from "../../common/utils/validators.js";
 import { JOURNEY_PASS_EARLY_MINUTES, JOURNEY_PASS_EXTRA_MINUTES, TRANSFER_WALK_METERS } from "../config.js";
 import { loadNetwork, haversine } from "./network.js";
 import { buildPassPayload, newNonce, parsePassPayload } from "./pass.crypto.js";
+import { railInfoFor } from "../rail/rail.service.js";
 
 const MIN = 60000;
 const isAdmin = (user) => user.role >= RoleEnum.ADMIN;
@@ -73,6 +78,15 @@ const loadDetails = async (pass) => {
     const stopBySeg = new Map(stops.map((s) => [s.bookingSegmentId, s]));
     const segments = await bookingsegmentmodel.findAll({ where: { id: legs.map((l) => l.bookingSegmentId) } });
     const segById = new Map(segments.map((s) => [s.id, s]));
+    // نوع وسيلة المواصلات لكل رجل: من محطة الركوب (Metro / Monorail / LRT / ENR / HSR / BRT)، ولو مش موجودة من الخط
+    const stations = await stationmodel
+        .findAll({ where: { id: [...new Set(stops.map((s) => s.boardStationId).filter((x) => x != null))] }, attributes: ["id", "mode"], raw: true })
+        .catch(() => []);
+    const modeByStation = new Map(stations.map((s) => [String(s.id), String(s.mode).toLowerCase()]));
+    const routes = await routemodel
+        .findAll({ where: { id: [...new Set(segments.map((s) => s.routeId).filter((x) => x != null))] }, attributes: ["id", "transportType"], raw: true })
+        .catch(() => []);
+    const typeByRoute = new Map(routes.map((r) => [r.id, String(r.transportType).toLowerCase()]));
 
     const now = Date.now();
     const insideLeg = legs.find((l) => l.enteredAt && !l.exitedAt);
@@ -87,13 +101,14 @@ const loadDetails = async (pass) => {
         completedAt: pass.completedAt,
         inside: Boolean(insideLeg),
         validNow: pass.status === "active" && (Boolean(pass.enteredAt) || (now >= pass.validFrom && now <= pass.validUntil)),
-        rule: `Valid from ${JOURNEY_PASS_EARLY_MINUTES} min before the first leg until ${JOURNEY_PASS_EXTRA_MINUTES} min after the last arrival. After the first entry it stays valid until you exit the last leg.`,
+        rule: `Scan once at the entry gate of the first station and once at the exit gate of the final station: no scan when you change lines. Valid from ${JOURNEY_PASS_EARLY_MINUTES} min before the first leg until ${JOURNEY_PASS_EXTRA_MINUTES} min after the last arrival. After the entry it stays valid until you exit.`,
         legs: legs.map((l) => {
             const stop = stopBySeg.get(l.bookingSegmentId);
             const seg = segById.get(l.bookingSegmentId);
             return {
                 position: l.position,
                 tripId: seg?.tripId,
+                mode: modeByStation.get(String(stop?.boardStationId)) ?? typeByRoute.get(seg?.routeId) ?? null,
                 seatNumber: seg?.seatNumber,
                 from: { id: stop?.boardStationId, name: stop?.boardName },
                 to: { id: stop?.alightStationId, name: stop?.alightName },
@@ -128,9 +143,59 @@ export const getPassByBooking = async (user, bookingId, { format } = {}) => {
     await syncCancelled(pass);
 
     const details = await loadDetails(pass);
+    // الـ QR = لينك لصفحة تفاصيل الرحلة، وجواه توكن البوابة متشفّر (شوف pass.crypto.js)
     const payload = buildPassPayload(pass.id, pass.nonce);
     if (format === "png") return { png: await QRCode.toBuffer(payload, { width: 360, margin: 2 }) };
-    return { ...details, qr: { payload, imageDataUrl: await QRCode.toDataURL(payload, { width: 360, margin: 2 }) } };
+    return { ...details, qr: { payload, viewUrl: payload, imageDataUrl: await QRCode.toDataURL(payload, { width: 360, margin: 2 }) } };
+};
+
+// ---------------------------------------------------------------- لما الحجز يتلغي: الـ QR يبطل في نفس اللحظة
+export const cancelPassInTransaction = async ({ bookingId, transaction }) => {
+    const [count] = await journeypassmodel.update(
+        { status: "cancelled" },
+        { where: { bookingId, status: "active" }, transaction }
+    );
+    return count;
+};
+
+// ---------------------------------------------------------------- صفحة الرحلة العامة (أي حد عمل اسكان للـ QR بالموبايل)
+// بترجّع تفاصيل الرحلة + اسم الراكب بس: مفيش passId ولا nonce ولا bookingId ولا أي بيانات تانية للراكب (إيميل/موبايل/رقم قومي).
+const PUBLIC_STATUS = {
+    active: (d) => (d.inside ? "on_board" : d.validNow ? "valid_now" : new Date(d.validFrom) > new Date() ? "upcoming" : "expired"),
+    completed: () => "completed",
+    expired: () => "expired",
+    cancelled: () => "cancelled"
+};
+
+export const viewPassPublic = async (token) => {
+    const parsed = parsePassPayload(typeof token === "string" ? token : "");
+    if (!parsed || parsed.version !== 3) throw NotfoundExeption("Ticket not found");
+    const pass = await journeypassmodel.findByPk(parsed.passId);
+    if (!pass || pass.nonce !== parsed.nonce) throw NotfoundExeption("Ticket not found");
+
+    await expireStalePasses({ id: pass.id });
+    await pass.reload();
+    await syncCancelled(pass);
+    const d = await loadDetails(pass);
+    const rail = (await railInfoFor([pass.bookingId]).catch(() => new Map())).get(pass.bookingId);
+    const booking = await bookingmodel.findByPk(pass.bookingId, {
+        attributes: ["passengerId"],
+        include: [{ model: passengermodel, as: "passenger", attributes: ["id"], include: [{ model: usermodel, as: "user", attributes: ["firstName", "lastName"] }] }]
+    });
+    const u = booking?.passenger?.user;
+    return {
+        ticket: "ARRIVE journey pass",
+        passengerName: u ? `${u.firstName} ${u.lastName}`.trim() : null,
+        state: (PUBLIC_STATUS[d.status] ?? PUBLIC_STATUS.expired)(d),
+        status: d.status,
+        validFrom: d.validFrom,
+        validUntil: d.validUntil,
+        plannedEnd: d.plannedEnd,
+        completedAt: d.completedAt,
+        legs: d.legs.map(({ tripId, ...l }) => l),
+        ...(rail && { rail }),
+        note: "Show this QR at the gate. Only ARRIVE gates can read the access code inside it."
+    };
 };
 
 export const listMyPasses = async (user) => {
@@ -143,7 +208,10 @@ export const listMyPasses = async (user) => {
         order: [["createdAt", "DESC"]],
         limit: 50
     });
-    return { passes: await Promise.all(passes.map(async (p) => loadDetails(await syncCancelled(p)))) };
+    const list = await Promise.all(passes.map(async (p) => loadDetails(await syncCancelled(p))));
+    // ENR train tickets: train number, class, coach and seats for each direction
+    const rail = await railInfoFor(passes.map((p) => p.bookingId)).catch(() => new Map());
+    return { passes: list.map((p) => (rail.has(p.bookingId) ? { ...p, rail: rail.get(p.bookingId) } : p)) };
 };
 
 export const listPassScans = async (query = {}) => {
@@ -214,9 +282,12 @@ export const scanPass = async (admin, body = {}, { at } = {}) => {
             const stopBySeg = new Map(stops.map((s) => [s.bookingSegmentId, s]));
             const inside = legs.find((l) => l.enteredAt && !l.exitedAt);
 
-            let leg;
+            // التذكرة صالحة من محطة البداية لمحطة النهاية: سكان دخول مرة واحدة في الأول وسكان خروج مرة واحدة في الآخر.
+            // التحويل من خط لخط (المحطات اللي في النص) مفيهوش سكان: الدخول بيفتح كل المواصلات والخروج بيقفلها كلها.
+            const pending = legs.filter((l) => !l.exitedAt);
+            let first, last;
             if (gate === "entry") {
-                if (inside) reject(conflictExeption, "already_inside", "Already inside a vehicle: scan the exit first", { position: inside.position });
+                if (inside) reject(conflictExeption, "already_inside", "Already inside: scan the exit at the final station", { position: inside.position });
 
                 if (!pass.enteredAt) {
                     if (pass.status === "expired" || now > pass.validUntil) {
@@ -228,56 +299,73 @@ export const scanPass = async (admin, body = {}, { at } = {}) => {
                     }
                     if (now < pass.validFrom) reject(conflictExeption, "too_early", "Too early for this journey", { validFrom: pass.validFrom });
                 }
-                leg = legs.find((l) => !l.enteredAt);
-                if (!leg) reject(conflictExeption, "already_completed", "All legs were already used");
+                if (!pending.length) reject(conflictExeption, "already_completed", "All legs were already used");
+                [first, last] = [pending[0], pending[pending.length - 1]];
 
-                const stop = stopBySeg.get(leg.bookingSegmentId);
+                const stop = stopBySeg.get(first.bookingSegmentId);
                 if (network && !stationMatches(network, stationId, stop.boardStationId)) {
-                    reject(conflictExeption, "wrong_station", `Next boarding station is ${stop.boardName}`, { expected: stop.boardName });
+                    reject(conflictExeption, "wrong_station", `The journey starts at ${stop.boardName}`, { expected: stop.boardName });
                 }
-                leg.enteredAt = now;
-                leg.enteredBy = admin.id;
-                await leg.save({ transaction });
+                for (const l of pending) {
+                    l.enteredAt = now;
+                    l.enteredBy = admin.id;
+                    await l.save({ transaction });
+                }
                 if (!pass.enteredAt) pass.enteredAt = now;
                 await ticketmodel.update(
                     { status: TicketStatusEnum.ENTERED },
-                    { where: { bookingSegmentId: leg.bookingSegmentId, status: TicketStatusEnum.ISSUED }, transaction }
+                    { where: { bookingSegmentId: pending.map((l) => l.bookingSegmentId), status: TicketStatusEnum.ISSUED }, transaction }
                 );
             } else {
-                leg = inside;
-                if (!leg) reject(conflictExeption, "not_inside", "No entry was scanned for this pass");
+                if (!inside) reject(conflictExeption, "not_inside", "No entry was scanned for this pass");
+                [first, last] = [pending[0], pending[pending.length - 1]];
 
-                const stop = stopBySeg.get(leg.bookingSegmentId);
+                const stop = stopBySeg.get(last.bookingSegmentId);
                 if (network && !stationMatches(network, stationId, stop.alightStationId)) {
-                    reject(conflictExeption, "wrong_station", `Exit station for this leg is ${stop.alightName}`, { expected: stop.alightName });
+                    reject(conflictExeption, "wrong_station", `The journey ends at ${stop.alightName}`, { expected: stop.alightName });
                 }
-                leg.exitedAt = now;
-                leg.exitedBy = admin.id;
-                await leg.save({ transaction });
+                // الخروج بيخلّص الرحلة كلها (حتى لو الراكب نزل قبل آخر محطة)
+                for (const l of pending) {
+                    if (!l.enteredAt) {
+                        l.enteredAt = now;
+                        l.enteredBy = admin.id;
+                    }
+                    l.exitedAt = now;
+                    l.exitedBy = admin.id;
+                    await l.save({ transaction });
+                }
                 await ticketmodel.update(
                     { status: TicketStatusEnum.USED },
-                    { where: { bookingSegmentId: leg.bookingSegmentId }, transaction }
+                    { where: { bookingSegmentId: pending.map((l) => l.bookingSegmentId) }, transaction }
                 );
-                if (legs.every((l) => l.id === leg.id || l.exitedAt)) {
-                    pass.status = "completed";
-                    pass.completedAt = now;
-                    if (booking.status === BookingStatusEnum.CONFIRMED) {
-                        booking.status = BookingStatusEnum.COMPLETED;
-                        await booking.save({ transaction });
-                    }
+                pass.status = "completed";
+                pass.completedAt = now;
+                if (booking.status === BookingStatusEnum.CONFIRMED) {
+                    booking.status = BookingStatusEnum.COMPLETED;
+                    await booking.save({ transaction });
+                    // history row (also sends the "journey completed" notification)
+                    await bookingstatushistorymodel.create({
+                        bookingId: booking.id,
+                        fromStatus: BookingStatusEnum.CONFIRMED,
+                        toStatus: BookingStatusEnum.COMPLETED,
+                        note: "Journey completed at the exit gate"
+                    }, { transaction });
                 }
             }
 
             pass.scanCount += 1;
             await pass.save({ transaction });
 
-            const stop = stopBySeg.get(leg.bookingSegmentId);
+            const from = stopBySeg.get(first.bookingSegmentId);
+            const to = stopBySeg.get(last.bookingSegmentId);
             return {
                 result: "accepted",
                 gate,
                 passId: pass.id,
                 bookingId: pass.bookingId,
-                leg: { position: leg.position, from: stop.boardName, to: stop.alightName },
+                // الرحلة كلها: من محطة البداية لمحطة النهاية
+                leg: { position: first.position, from: from.boardName, to: to.alightName },
+                transfers: Math.max(0, pending.length - 1),
                 journeyCompleted: pass.status === "completed",
                 legsRemaining: legs.filter((l) => !l.exitedAt).length,
                 at: now

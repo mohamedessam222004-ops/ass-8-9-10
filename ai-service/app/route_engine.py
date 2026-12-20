@@ -1,3 +1,8 @@
+"""Route engine: decides which journeys are POSSIBLE. (The AI layer decides which are best for the user.)
+
+Dijkstra runs over states (station, current_route). Boarding a new vehicle costs waiting time, the
+deterministic fare and a per-boarding penalty, so transfers and fares are modelled exactly, not guessed.
+Several cost profiles + edge penalties give a small set of genuinely different candidate journeys."""
 from __future__ import annotations
 import heapq, itertools
 from dataclasses import dataclass
@@ -9,10 +14,11 @@ from . import fares as fare_mod
 
 @dataclass(frozen=True)
 class Access:
+    """First/last mile between a place and a station: walking, or a taxi/microbus when it is far."""
     node: int
     seconds: float = 0.0
     km: float = 0.0
-    mode: str = "walk"
+    mode: str = "walk"          # 'walk' | 'road'
     fare: float = 0.0
 
 
@@ -21,7 +27,7 @@ class Profile:
     name: str
     per_minute: float
     per_egp: float
-    per_boarding: float
+    per_boarding: float        # extra "minutes" charged for every boarding (discourages transfers)
 
 
 PROFILES = [
@@ -48,7 +54,7 @@ def _dijkstra(net, pred, route_fare, starts, ends, depart, prof, avoid, edge_pen
         if best and c >= best[0]:
             break
         u, r = st
-        if u in ends and prev[st] is not None:
+        if u in ends and prev[st] is not None:             # must actually travel, not just walk in and out
             total = c + prof.per_minute * ends[u].seconds / 60 + prof.per_egp * ends[u].fare
             if best is None or total < best[0]:
                 best = (total, st)
@@ -57,7 +63,7 @@ def _dijkstra(net, pred, route_fare, starts, ends, depart, prof, avoid, edge_pen
                 continue
             minutes = pred.edge_seconds(e, depart) / 60
             cost = prof.per_minute * minutes
-            if e.mode != "transfer" and e.route_id != r:
+            if e.mode != "transfer" and e.route_id != r:          # boarding a new vehicle
                 cost += (prof.per_minute * pred.wait_minutes(e.mode, depart)
                          + prof.per_egp * route_fare[e.route_id] + prof.per_boarding)
             cost *= edge_pen.get(e.id, 1.0)
@@ -141,6 +147,7 @@ def _describe(net, pred, depart, edges, start_node, end_node, starts, ends):
 
 
 def snap_place(net: Network, node_ids=None, lat=None, lon=None) -> list[Access]:
+    """A place given as station nodes (no access leg) or as a map point (walk if close, taxi/microbus if far)."""
     if node_ids:
         return [Access(n) for n in node_ids]
     from . import config
@@ -162,13 +169,13 @@ def plan(net, pred, starts, ends, depart: datetime, avoid=frozenset(), max_candi
     found, seen = [], set()
     for prof in PROFILES:
         pen = {}
-        for _ in range(3):
+        for _ in range(3):                                   # re-run with penalised edges for alternatives
             res = _dijkstra(net, pred, route_fare, starts, endd, depart, prof, avoid, pen)
             if not res:
                 break
             s, t, edges = res
             cand = _describe(net, pred, depart, edges, s, t, starts, ends)
-            if not cand["_signature"]:
+            if not cand["_signature"]:                       # walked to a station and straight out again
                 break
             if cand["_signature"] in seen:
                 for e in edges:
@@ -180,4 +187,3 @@ def plan(net, pred, starts, ends, depart: datetime, avoid=frozenset(), max_candi
             for e in edges:
                 pen[e.id] = pen.get(e.id, 1.0) * 1.6
     return found[:max_candidates] if max_candidates else found
-

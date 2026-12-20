@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
-import { issueJourneyPassInTransaction } from "../journey/pass.service.js";
+import { assertProfileComplete } from "../user/profile.service.js";
+import { awardLoyaltyInTransaction, revokeLoyaltyInTransaction } from "../payment/loyalty.core.js";
+import { cancelPassInTransaction, issueJourneyPassInTransaction } from "../journey/pass.service.js";
 
 import { Op } from "sequelize";
 
@@ -51,7 +53,7 @@ import { BadRequestExeption, conflictExeption, NotfoundExeption } from "../../co
 
 import { isUuid, parsePagination } from "../../common/utils/validators.js";
 
-import { BOOKING_CANCEL_CUTOFF_MINUTES, BOOKING_HOLD_MINUTES } from "../config.js";
+import { BOOKING_HOLD_MINUTES } from "../config.js";
 
 import { ensurePassenger } from "../user/passenger.service.js";
 
@@ -640,6 +642,7 @@ export const searchTrips = async (query = {}) => {
 
 
 export const createBooking = async (user, body = {}, { fares } = {}) => {
+    await assertProfileComplete(user);
 
     const items = parseSegments(body?.segments);
 
@@ -1044,7 +1047,7 @@ export const confirmBookingInTransaction = async ({
 
 
 
-    await adjustLoyaltyPoints(booking.passengerId, loyaltyPointsFor(booking.totalCost), transaction);
+    await awardLoyaltyInTransaction({ passengerId: booking.passengerId, tickets: segments.length, bookingId: booking.id, transaction });
 
     await addHistory({
 
@@ -1097,7 +1100,8 @@ export const cancelBooking = async (user, bookingId) => {
 
     if (!isUuid(bookingId)) throw BadRequestExeption("invalid booking id");
 
-    await sequelize.transaction(async (transaction) => {
+    // كله في transaction واحدة: الحجز يتلغي + الـ QR يبطل + الفلوس ترجع المحفظة في نفس اللحظة (أو مفيش حاجة تحصل خالص)
+    const refund = await sequelize.transaction(async (transaction) => {
 
         const booking = await bookingmodel.findByPk(bookingId, { transaction, lock: transaction.LOCK.UPDATE });
 
@@ -1114,13 +1118,17 @@ export const cancelBooking = async (user, bookingId) => {
         });
 
         const previousStatus = booking.status;
+        // مفيش حد وقت للإلغاء: الراكب يقدر يلغي في أي وقت، طالما ما دخلش من البوابة.
+        // لو دخل (أو خلّص) مينفعش يلغي، وإلا يركب ويرجّع فلوسه.
         if (previousStatus === BookingStatusEnum.CONFIRMED) {
-            const cutoff = new Date(Date.now() + BOOKING_CANCEL_CUTOFF_MINUTES * 60000);
-            if (segments.some((segment) => segment.trip.startTime < cutoff)) {
-                throw conflictExeption(
-                    `Confirmed bookings can only be cancelled at least ${BOOKING_CANCEL_CUTOFF_MINUTES} minutes before departure`
-                );
-            }
+            const [started] = await sequelize.query(
+                `SELECT 1 FROM journey_passes WHERE "bookingId" = :bookingId AND ("enteredAt" IS NOT NULL OR status = 'completed')
+                 UNION ALL
+                 SELECT 1 FROM tickets t JOIN booking_segments s ON s.id = t."bookingSegmentId"
+                  WHERE s."bookingId" = :bookingId AND t.status IN (:used) LIMIT 1`,
+                { replacements: { bookingId, used: [TicketStatusEnum.ENTERED, TicketStatusEnum.USED] }, type: sequelize.QueryTypes.SELECT, transaction }
+            );
+            if (started) throw conflictExeption("You already entered the gate with this ticket, so it cannot be cancelled", { reason: "already_entered" });
         }
 
         await bookingsegmentmodel.update(
@@ -1142,12 +1150,15 @@ export const cancelBooking = async (user, bookingId) => {
         }
 
         if (previousStatus === BookingStatusEnum.CONFIRMED) {
-            await adjustLoyaltyPoints(booking.passengerId, -loyaltyPointsFor(booking.totalCost), transaction);
+            await revokeLoyaltyInTransaction({ passengerId: booking.passengerId, tickets: segments.length, transaction });
         }
 
         booking.status = BookingStatusEnum.CANCELLED;
         booking.expiresAt = null;
         await booking.save({ transaction });
+
+        // الـ QR بيبطل فوراً (البوابات بترفضه من اللحظة دي)
+        const passesCancelled = await cancelPassInTransaction({ bookingId, transaction });
 
         const refunded = await refundApprovedPayment({ bookingId, transaction });
 
@@ -1161,7 +1172,19 @@ export const cancelBooking = async (user, bookingId) => {
                 (refunded ? ` - ${refunded.amount} ${refunded.currency} refunded to wallet` : ""),
             transaction
         });
+
+        return {
+            refunded: Boolean(refunded),
+            amount: refunded ? Number(refunded.amount) : 0,
+            currency: refunded?.currency ?? null,
+            to: refunded ? "wallet" : null,
+            walletBalance: refunded?.walletBalance ?? null,
+            refundedAt: refunded?.refundedAt ?? null,
+            qrRevoked: passesCancelled > 0
+        };
     });
 
-    return await loadBooking(bookingId);
+    const booking = await loadBooking(bookingId);
+    // نفس شكل الرد القديم (الحجز) + تفاصيل الاسترداد
+    return Object.assign(booking.toJSON ? booking.toJSON() : booking, { refund });
 };

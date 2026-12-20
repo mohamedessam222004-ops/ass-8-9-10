@@ -1,0 +1,153 @@
+/* ARRIVE – signed-in layout for Services, Plan a Trip, My Tickets and Wallet (built by app-shell.js), the same as the
+   dashboard: top bar + sidebar + footer. Rules copied from dashboard.css, under body.app-page so they win over style.css
+   and never touch the visitor pages. The notification bell panel (bottom) is used on the dashboard too.
+   Load it before theme.css and design.css (they hold the dark theme and the modern look for these same classes). */
+.app-page{--blue:#6366f1;--blue2:#4f46e5;--navy:#0f172a;--ink:#0f172a;--muted:#64748b;--soft:#f8fafc;--line:#e2e8f0;--green:#1fa971;--purple:#8b5cf6;--orange:#f5a524}
+/* top bar */
+.app-page header.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:24px;height:70px;padding:0 28px;background:#fff;border-bottom:1px solid var(--line);color:var(--ink)}
+.app-page .logo{display:flex;align-items:center;gap:10px;color:var(--navy)}
+.app-page .logo b{font-size:26px;letter-spacing:4px;font-weight:600;line-height:1}.app-page .logo small{display:block;font-size:9px;color:var(--muted);letter-spacing:0}
+.app-page .mark{width:34px;height:32px}
+.app-page .search{flex:1;max-width:440px;margin-left:60px;position:relative}
+.app-page .search input{width:100%;height:40px;padding:0 16px 0 42px;border:1px solid var(--line);border-radius:20px;background:var(--soft);font:inherit;font-size:13px;color:var(--ink)}
+.app-page .search input:focus{outline:2px solid var(--blue);background:#fff}
+.app-page .search::before{content:"🔍";position:absolute;left:15px;top:9px;font-size:14px}
+.app-page .tools{margin-left:auto;display:flex;align-items:center;gap:18px}
+.app-page .bell{position:relative;background:none;border:0;font-size:20px;color:var(--navy);cursor:pointer}
+.app-page .user{position:relative}
+.app-page .user>button{display:flex;align-items:center;gap:10px;background:none;border:0;font:inherit;font-size:14px;font-weight:500;color:var(--navy);cursor:pointer}
+.app-page .avatar{width:38px;height:38px;border-radius:50%;background:var(--blue);display:grid;place-items:center;color:#fff;overflow:hidden}
+.app-page .avatar.has-photo{background:none}.app-page .avatar.has-photo i{display:none}
+.app-page .avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.app-page .menu{position:absolute;right:0;top:48px;min-width:170px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(10,31,61,.15);display:none;z-index:40}
+.app-page .menu.open{display:block}.app-page .menu a{display:block;padding:9px 12px;border-radius:6px;font-size:14px;color:var(--ink)}.app-page .menu a:hover{background:var(--soft);color:var(--blue)}
+.app-page .menu a[hidden],.app-page .side a[hidden]{display:none}
+/* layout: sidebar + the page */
+.app-page .shell{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;max-width:1560px;margin:0 auto;padding:22px 24px 30px;align-items:start}
+.app-page .side{position:sticky;top:92px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--line);padding-right:16px;min-height:calc(100vh - 200px)}
+.app-page .side a{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:12px;font-size:15px;font-weight:500;color:var(--ink);transition:background .2s}
+.app-page .side a i{font-style:normal;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--soft)}
+.app-page .side a:hover{background:var(--soft)}
+.app-page .green{margin-top:auto;padding:16px;border-radius:12px;background:linear-gradient(160deg,#e8f8f0,#d3f0e2);border:1px solid #bfe7d3;font-size:13px;color:#245b43}
+.app-page .green h4{display:flex;align-items:center;gap:10px;font-size:16px;color:#14543a;margin-bottom:6px}
+.app-page .green h4 i{font-style:normal}
+/* the page itself sits in the middle column like the dashboard's hero: a rounded dark card (its content is made for a dark background) */
+.app-page main.app-main{min-width:0;min-height:0;border-radius:24px;overflow:hidden;box-shadow:var(--sh-lg,0 30px 60px -20px rgba(15,23,42,.35))}
+.app-page main.app-main.pay-main{padding:36px 32px 44px}
+.app-page main.app-main .wrap{max-width:none;padding:0}
+/* services: its sections keep their own backgrounds inside the rounded card */
+.app-page main.app-main:not(.pay-main){background:#0b1020}
+.app-page main.app-main>.sv-hero{padding-left:32px;padding-right:32px}
+.app-page main.app-main>.wrap.cards{padding:0 24px}
+.app-page main.app-main>.perks>.wrap{padding:0 24px}
+/* footer */
+.app-page footer.app-foot{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:22px 28px;border-top:1px solid var(--line);font-size:13px}
+.app-page footer.app-foot ul{display:flex;gap:28px;list-style:none}.app-page footer.app-foot .logo b{font-size:22px}
+/* the signed-in footer is dark in both themes (design.css), so its text is light (was dark-on-dark in the light theme) */
+header.top~footer.foot{color:#94a3b8}
+header.top~footer.foot ul,header.top~footer.foot ul a{color:#e2e8f0}
+header.top~footer.foot .logo{color:#f8fafc!important}
+header.top~footer.foot .logo small{color:#94a3b8}
+header.top~footer.foot ul a:hover{color:#a5b4fc}
+/* toast */
+.app-page .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);padding:12px 20px;border-radius:10px;background:var(--navy);color:#fff;font-size:14px;opacity:0;pointer-events:none;transition:.3s;z-index:60}
+.app-page .toast.show{opacity:1;transform:translate(-50%,0)}
+/* dark theme (theme.css has the dashboard ones; these cover what style.css would otherwise change) */
+html[data-theme=dark] .app-page header.top{color:#e2e8f0}
+html[data-theme=dark] .app-page .user>button,html[data-theme=dark] .app-page .side a,html[data-theme=dark] .app-page .menu a{color:#e2e8f0}
+html[data-theme=dark] .app-page .search input{color:#e2e8f0}
+html[data-theme=dark] .app-page .side{border-color:#273449}
+html[data-theme=dark] .app-page .menu a:hover{background:#172033}
+[dir=rtl] .app-page .side{border-right:0;border-left:1px solid var(--line);padding-right:0;padding-left:16px}
+html[data-theme=dark][dir=rtl] .app-page .side{border-color:#273449}
+/* responsive (same steps as the dashboard) */
+@media(max-width:1280px){.app-page .shell{grid-template-columns:220px minmax(0,1fr)}}
+@media(max-width:900px){.app-page .shell{grid-template-columns:minmax(0,1fr)}.app-page .side{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:0!important;padding:0!important;min-height:0}.app-page .side a{flex-direction:column;justify-content:center;gap:6px;padding:10px 4px;font-size:12.5px;line-height:1.25;text-align:center;background:var(--soft)}.app-page .side a i{width:30px;height:30px}.app-page .green{display:none}.app-page .search{margin-left:0}.app-page .user>button>span:not(.avatar){display:none}.app-page main.app-main.pay-main{padding:26px 18px 34px}html[data-theme=dark] .app-page .side a{background:#131c31}}
+@media(max-width:560px){.app-page .logo small{display:none}.app-page header.top{flex-wrap:wrap;height:auto;padding:10px 14px;gap:12px;row-gap:10px}.app-page header.top .search{order:3;flex:1 0 100%;max-width:none;margin:0}.app-page .tools{gap:12px}.app-page .shell{padding:14px 12px 24px}.app-page main.app-main{border-radius:18px}.app-page footer.app-foot ul{gap:16px;flex-wrap:wrap}}
+
+/* ================================================================ notifications (bell) – every signed-in page */
+.bell-wrap{position:relative;display:flex}
+.bell em{position:absolute;top:-6px;right:-8px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#e5484d;color:#fff;font:600 10.5px/18px 'Poppins',system-ui,sans-serif;font-style:normal;text-align:center;box-shadow:0 0 0 2px var(--surface,#fff)}
+[dir=rtl] .bell em{right:auto;left:-8px}
+.bell.has-new>i{animation:bell-ring 1.2s ease 1}
+@keyframes bell-ring{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}}
+.notif{position:absolute;top:46px;right:-60px;width:min(380px,calc(100vw - 24px));max-height:min(520px,calc(100vh - 100px));display:flex;flex-direction:column;background:var(--surface,#fff);color:var(--text,#0f172a);border:1px solid var(--line2,#e2e8f0);border-radius:18px;box-shadow:0 24px 60px -16px rgba(15,23,42,.35);z-index:45;overflow:hidden;animation:notif-in .2s var(--ease,ease) both;font-family:'Poppins',system-ui,sans-serif}
+[dir=rtl] .notif{right:auto;left:-60px;font-family:'Cairo','Poppins',system-ui,sans-serif}
+.notif[hidden]{display:none}
+@keyframes notif-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line2,#e2e8f0)}
+.notif-head b{font-size:16px;font-weight:600}
+.notif-all{border:0;background:none;color:var(--p,#6366f1);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.notif-all:hover{text-decoration:underline}.notif-all[hidden]{display:none}
+.notif-list{overflow-y:auto;padding:6px}
+.notif-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:34px 10px;color:var(--text2,#64748b);font-size:14px;text-align:center}
+.notif-empty i{font-size:26px;opacity:.6}
+.notif-item,.notif-pop{display:flex;gap:12px;align-items:flex-start;padding:11px 10px;border-radius:12px;color:inherit;text-decoration:none;position:relative}
+.notif-item:hover{background:var(--surface2,#f8fafc)}
+.notif-item.unread{background:var(--p-soft,#eef2ff)}
+.notif-item.unread::after{content:"";position:absolute;top:16px;right:12px;width:8px;height:8px;border-radius:50%;background:var(--p,#6366f1)}
+[dir=rtl] .notif-item.unread::after{right:auto;left:12px}
+.notif-ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-style:normal;font-size:16px;color:#fff}
+.tone-blue{background:linear-gradient(135deg,#6366f1,#0ea5e9)}.tone-purple{background:linear-gradient(135deg,#8b5cf6,#6366f1)}
+.tone-green{background:linear-gradient(135deg,#10b981,#14b8a6)}.tone-orange{background:linear-gradient(135deg,#f59e0b,#f97316)}
+.tone-red{background:linear-gradient(135deg,#ef4444,#e11d48)}.tone-gray{background:linear-gradient(135deg,#64748b,#475569)}
+.notif-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding-right:14px}
+[dir=rtl] .notif-txt{padding-right:0;padding-left:14px}
+.notif-txt b{font-size:14px;font-weight:600;line-height:1.35}
+.notif-txt>span{font-size:12.5px;line-height:1.5;color:var(--text2,#64748b)}
+.notif-txt small{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text2,#64748b);margin-top:3px}
+.st{font-style:normal;font-weight:600;font-size:10.5px;padding:1px 8px;border-radius:999px;letter-spacing:.2px}
+.st-pending{background:#fef3c7;color:#92400e}.st-confirmed{background:#dbeafe;color:#1e40af}.st-cancelled{background:#fee2e2;color:#991b1b}
+.st-expired{background:#e2e8f0;color:#334155}.st-completed{background:#d1fae5;color:#065f46}
+html[data-theme=dark] .st-pending{background:#422006;color:#fcd34d}html[data-theme=dark] .st-confirmed{background:#172554;color:#93c5fd}
+html[data-theme=dark] .st-cancelled{background:#450a0a;color:#fca5a5}html[data-theme=dark] .st-expired{background:#1e293b;color:#cbd5e1}
+html[data-theme=dark] .st-completed{background:#052e16;color:#86efac}
+html[data-theme=dark] .notif{box-shadow:0 24px 60px -16px rgba(0,0,0,.8)}
+/* pop-ups for new notifications (top corner, a few seconds) */
+.notif-pops{position:fixed;top:84px;right:20px;z-index:70;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100vw - 24px));pointer-events:none}
+[dir=rtl] .notif-pops{right:auto;left:20px}
+.notif-pop{pointer-events:auto;background:var(--surface,#fff);color:var(--text,#0f172a);border:1px solid var(--line2,#e2e8f0);box-shadow:0 20px 44px -14px rgba(15,23,42,.4);padding:12px;opacity:0;transform:translateX(24px);transition:opacity .35s var(--ease,ease),transform .35s var(--ease,ease);font-family:'Poppins',system-ui,sans-serif}
+[dir=rtl] .notif-pop{transform:translateX(-24px);font-family:'Cairo','Poppins',system-ui,sans-serif}
+.notif-pop.in{opacity:1;transform:none}
+.notif-pop .x{position:absolute;top:6px;right:8px;border:0;background:none;font-size:18px;line-height:1;color:var(--text2,#64748b);cursor:pointer}
+[dir=rtl] .notif-pop .x{right:auto;left:8px}
+@media(max-width:560px){.notif{position:fixed;top:64px;right:12px;left:12px;width:auto}[dir=rtl] .notif{left:12px}.notif-pops{top:auto;bottom:90px;right:12px;left:12px;width:auto}}
+@media(prefers-reduced-motion:reduce){.bell.has-new>i,.notif{animation:none}.notif-pop{transition:none}}
+
+/* ================================================================ account menu with icons (all signed-in pages) */
+header.top .user .menu{min-width:210px;padding:8px;border-radius:14px}
+header.top .user .menu a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;font-size:14px;font-weight:500}
+header.top .user .menu a i{width:18px;text-align:center;color:var(--p,#6366f1);font-size:14px}
+header.top .user .menu a.out{margin-top:6px;border-top:1px solid var(--line2,#e2e8f0);border-radius:0 0 10px 10px;color:#dc2626}
+header.top .user .menu a.out i{color:#dc2626}
+header.top .user .menu a[hidden]{display:none}
+
+/* ================================================================ phones + the app: bottom tab bar instead of the sidebar */
+.tabbar{display:none}
+@media(max-width:900px){
+  body.has-tabbar .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:55;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;padding:6px 8px calc(8px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--surface,#fff) 94%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line2,#e2e8f0);box-shadow:0 -12px 30px -18px rgba(15,23,42,.45)}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px 2px;font-size:10.5px;font-weight:500;line-height:1.2;color:var(--text2,#64748b);text-align:center;-webkit-tap-highlight-color:transparent}
+  .tabbar a i{font-size:19px;height:24px;display:grid;place-items:center;transition:transform .2s}
+  .tabbar a.on{color:var(--p,#6366f1);font-weight:600}
+  .tabbar a.on i{transform:translateY(-1px)}
+  .tabbar a[data-main] i{width:52px;height:52px;margin-top:-30px;border-radius:50%;background:var(--grad,linear-gradient(135deg,#6366f1,#0ea5e9));color:#fff;font-size:20px;box-shadow:0 12px 24px -8px rgba(99,102,241,.75),0 0 0 5px var(--surface,#fff)}
+  .tabbar a[data-main].on{color:var(--p,#6366f1)}
+  .tabbar a:active i{transform:scale(.9)}
+  html body.has-tabbar{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  body.has-tabbar .side{display:none!important}
+  body.has-tabbar>footer.foot{display:none}
+  body.has-tabbar .shell{padding-top:16px}
+  body.has-tabbar .ac-launcher{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+  body.has-tabbar .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
+  /* compact top bar: logo, language/theme, bell, photo (no search row) */
+  body.has-tabbar header.top{height:62px;padding:0 14px;gap:10px;flex-wrap:nowrap}
+  body.has-tabbar header.top .search{display:none}
+  body.has-tabbar header.top .logo b{font-size:21px;letter-spacing:3px}
+  body.has-tabbar header.top .logo small{display:none}
+  body.has-tabbar header.top .mark{width:28px;height:26px}
+  body.has-tabbar header.top .tools{gap:10px}
+  body.has-tabbar header.top .pref-btn{width:36px;height:36px}
+  body.has-tabbar header.top .avatar{width:36px;height:36px}
+  body.has-tabbar .notif-pops{top:72px;bottom:auto}
+}
+html[data-theme=dark] .tabbar a[data-main] i{box-shadow:0 12px 24px -8px rgba(99,102,241,.75),0 0 0 5px #131c31}

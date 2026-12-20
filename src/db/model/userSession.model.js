@@ -26,6 +26,12 @@ export const usersessionmodel = sequelize.define(
     lastUsedAt: {
       type: DataTypes.DATE,
     },
+    // الجلسة اتعملت بعد التحقق بخطوتين (لازم للأدمن)
+    mfa: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
   },
   {
     tableName: "user_sessions",

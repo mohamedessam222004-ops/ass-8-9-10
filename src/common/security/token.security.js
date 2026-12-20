@@ -71,6 +71,10 @@ export const decodeToken = async ({ authorization = "", tokenType = tokenTypeEnu
     if (!session || session.userId !== user.id || session.revokedAt || session.expiresAt <= new Date()) {
         throw invalidToken("session_revoked", "Session expired or revoked")
     }
+    // حساب الأدمن: الجلسة لازم تكون اتعملت بعد كود الموبايل (التحقق بخطوتين)
+    if (user.role === RoleEnum.ADMIN && !session.mfa) {
+        throw invalidToken("mfa_required", "Please sign in again with your verification code")
+    }
 
     return { user, payload, session }
 }

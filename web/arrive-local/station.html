@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="en" data-page="station"><head><meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Station Gate – ARRIVE</title><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><script src="auth.js?v=18"></script><link rel="stylesheet" href="style.css?v=15"><link rel="stylesheet" href="pay.css?v=15"><link rel="stylesheet" href="app.css?v=18"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head><body class="si">
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html">Home</a></li><li><a href="station.html" class="active">Gate</a></li><li><a href="station-qr.html">Station posters</a></li></ul></nav>
+<a href="dashboard.html" class="btn cta">Dashboard →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<main class="pay-main"><div class="wrap">
+<h1>Station Gate – Ticket Check</h1><p class="lead">Scan the passenger's QR with a barcode scanner, the camera, or paste the code. Every scan is checked and recorded by the ARRIVE server.</p>
+<div class="grid2"><section class="panel-w"><h2>Gate settings</h2>
+<div class="gate-opts">
+  <div class="fld">Gate<div class="seg"><label><input type="radio" name="gate" value="entry" checked>Entry</label><label><input type="radio" name="gate" value="exit">Exit</label></div></div>
+  <label class="fld">This station<select id="station"><option value="">Any station (no station check)</option></select></label>
+</div>
+<h2>Scan</h2>
+<form id="scanForm" class="scan-row"><label class="fld" style="flex:1;margin:0">Scanner input<input id="scan" autofocus autocomplete="off" placeholder="Scan or paste the ticket code, then press Enter"></label><button class="btn" type="submit" style="align-self:end;height:46px">Check</button></form>
+<p style="margin:12px 0"><button class="btn alt" id="camBtn" type="button">📷 Use camera</button><span class="note" id="camNote"></span></p>
+<video id="cam" playsinline muted hidden></video>
+<div class="gate-result" id="result" role="status" aria-live="assertive">Waiting for a ticket…</div></section>
+<aside class="panel-w"><h2>Recent scans</h2><ul class="history" id="history"><li>No scans yet</li></ul>
+<p class="note">Journey QR codes (ITS2) are checked leg by leg: entry at the boarding station, exit at the alighting station. Single tickets (ITS1) are checked against their trip time. Only staff accounts (admin) can use this page.</p></aside></div>
+</div></main>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<span>© 2026 ARRIVE. All rights reserved.</span></div></footer>
+<script src="script.js?v=15"></script><script src="station.js?v=17"></script><script src="motion.js?v=15"></script></body></html>

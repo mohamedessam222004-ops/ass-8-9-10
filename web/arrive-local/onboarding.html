@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en" data-page="onboarding"><head><meta charset="utf-8"><script src="i18n.js?v=25"></script><meta name="viewport" content="width=device-width,initial-scale=1"><title>Complete your profile – ARRIVE</title><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"><script src="auth.js?v=18"></script><link rel="stylesheet" href="style.css?v=15"><link rel="stylesheet" href="pay.css?v=15"><link rel="stylesheet" href="app.css?v=18"><link rel="stylesheet" href="theme.css?v=15"><link rel="stylesheet" href="design.css?v=15"><link rel="stylesheet" href="refresh.css?v=2"></head><body class="si">
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html">Home</a></li><li><a href="services.html">Services</a></li></ul></nav>
+<a href="#" class="btn cta" id="signOut">Sign out</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<main class="pay-main"><div class="wrap onb">
+<h1>Complete your profile</h1><p class="lead">One time only: we need a few details before your first booking.</p>
+<ol class="steps-bar" aria-label="Progress"><li class="on" id="stepTab1"><b>1</b>Your details</li><li id="stepTab2"><b>2</b>Payment method</li></ol>
+<div class="alert" id="alert" role="status" aria-live="polite" hidden></div>
+
+<form id="detailsForm" class="panel-w" novalidate>
+<h2><i class="fa-solid fa-id-card"></i> Your details</h2>
+<label class="fld" data-f="fullName">Full name (as on your ID)<input name="fullName" autocomplete="name" maxlength="51" placeholder="Omar Maher"><span class="msg"></span></label>
+<div class="two">
+  <label class="fld" data-f="dateOfBirth">Date of birth<input name="dateOfBirth" type="date"><span class="msg"></span></label>
+  <div class="fld">Age<div class="age-box" id="ageBox">–</div></div>
+</div>
+<label class="fld" data-f="nationalId">National ID number (14 digits)<input name="nationalId" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="29801011234567"><span class="msg"></span></label>
+<p class="note" id="nidHint"><i class="fa-solid fa-lock"></i> Your national ID is encrypted. Only the last 4 digits are ever shown.</p>
+<button class="btn pay" type="submit" id="detailsBtn">Save and continue</button>
+</form>
+
+<form id="payForm" class="panel-w" novalidate hidden>
+<h2><i class="fa-solid fa-credit-card"></i> Payment method</h2>
+<p class="note" id="hasMethod" hidden><i class="fa-solid fa-circle-check"></i> You already have a saved payment method.</p>
+<div id="methodFields">
+<div class="methods">
+  <label class="method on"><input type="radio" name="method" value="card" checked><span>💳</span>Card</label>
+  <label class="method"><input type="radio" name="method" value="mwallet"><span>📱</span>Mobile wallet</label>
+</div>
+<div id="cardFields">
+<label class="fld" data-f="name">Name on card<input name="name" autocomplete="cc-name" placeholder="Omar Maher"><span class="msg"></span></label>
+<label class="fld" data-f="number">Card number<input name="number" inputmode="numeric" autocomplete="cc-number" placeholder="0000 0000 0000 0000" maxlength="23"><span class="msg"></span></label>
+<div class="two"><label class="fld" data-f="expiry">Expiry<input name="expiry" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5"><span class="msg"></span></label><label class="fld" data-f="cvc">Security code<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" type="password"><span class="msg"></span></label></div>
+</div>
+<div id="mwalletFields" hidden>
+<label class="fld" data-f="provider">Wallet<select name="provider"><option value="">Choose your wallet</option><option value="vodafone_cash">Vodafone Cash</option><option value="orange_cash">Orange Cash</option><option value="etisalat_cash">e&amp; money</option><option value="we_pay">WE Pay</option><option value="instapay">InstaPay</option></select><span class="msg"></span></label>
+<label class="fld" data-f="phone">Mobile number<input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" maxlength="11"><span class="msg"></span></label>
+</div>
+<p class="note">🔒 Card details are turned into a secure token in your browser. ARRIVE's server only receives the token and saves the card type and last 4 digits, never the full number or the security code.</p>
+
+</div>
+<div class="row-btns"><button class="btn alt" type="button" id="backBtn">← Back</button><button class="btn pay" type="submit" id="payBtn">Finish</button></div>
+</form>
+</div></main>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<span>© 2026 ARRIVE. All rights reserved.</span></div></footer>
+<script src="script.js?v=15"></script><script src="gateway.js?v=15"></script><script src="onboarding.js?v=16"></script><script src="motion.js?v=15"></script></body></html>

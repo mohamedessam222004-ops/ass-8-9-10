@@ -1,4 +1,5 @@
 
+import { completeProfile } from "./test-profile.mjs";
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -32,6 +33,7 @@ const register = async (label) => {
     const password = "Smoke#12345";
     const signup = await api("POST", "/auth/signup", { email, password, username: `Smoke ${label}`, phone: "01000000000" });
     const login = await api("POST", "/auth/login", { email, password });
+    if (login.data?.access_token) await completeProfile(BASE, login.data.access_token, { fullName: `Smoke ${label}` });
     return { email, password, signup, token: login.data?.access_token, refresh: login.data?.refresh_token };
 };
 

@@ -6,9 +6,9 @@ from . import config
 
 class Place(BaseModel):
     node_id: int | None = None
-    catalog_id: int | None = None
-    name: str | None = None
-    mode: str | None = None
+    catalog_id: int | None = None      # station id used by the Node booking app (transit_station_catalog)
+    name: str | None = None            # English or Arabic, e.g. "Helwan"
+    mode: str | None = None            # optional filter for `name`, e.g. "metro"
     lat: float | None = None
     lon: float | None = None
 
@@ -40,5 +40,4 @@ class RecommendRequest(BaseModel):
     departure_time: datetime | None = None
     preferences: Preferences = Preferences()
     max_candidates: int = Field(6, ge=1, le=12)
-    user_id: str | None = None
-
+    user_id: str | None = None         # reserved for future learned personalisation

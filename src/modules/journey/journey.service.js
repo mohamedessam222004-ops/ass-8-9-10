@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { assertProfileComplete } from "../user/profile.service.js";
 import jwt from "jsonwebtoken";
 import { sequelize } from "../../db/connection.db.js";
 import { bookingsegmentmodel, bookingsegmentstopmodel } from "../../db/model/index.js";
@@ -122,7 +123,7 @@ export const signProposal = (user, option) => jwt.sign(
 
 const inFlightProposals = new Set();
 
-const serviceVehicle = async (type) => {
+export const serviceVehicle = async (type) => {
     const plate = `SVC-${type}`;
     const find = async () => (await sequelize.query("SELECT id FROM vehicles WHERE plate_number = :plate", { replacements: { plate }, type: sequelize.QueryTypes.SELECT }))[0]?.id;
     let id = await find();
@@ -138,7 +139,7 @@ const serviceVehicle = async (type) => {
     return id;
 };
 
-const removeTrips = async (ids) => {
+export const removeTrips = async (ids) => {
     if (ids.length) await sequelize.query("DELETE FROM trips WHERE id IN (:ids)", { replacements: { ids } }).catch(() => {});
 };
 
@@ -234,6 +235,7 @@ export const searchJourneys = async (user, body = {}) => {
 };
 
 export const bookJourney = async (user, body = {}) => {
+    await assertProfileComplete(user);
     const { proposalToken, payment } = body ?? {};
     if (typeof proposalToken !== "string" || !proposalToken) throw BadRequestExeption("proposalToken is required");
 

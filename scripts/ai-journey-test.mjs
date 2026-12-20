@@ -1,3 +1,4 @@
+import { completeProfile } from "./test-profile.mjs";
 const B = process.env.BASE_URL ?? "http://localhost:3000";
 
 let pass = 0, total = 0;
@@ -11,6 +12,7 @@ const api = async (m, p, b, t) => {
 const email = `ai${Date.now()}@test.com`;
 await api("POST", "/auth/signup", { email, password: "Pass12345", username: "Ai Tester", phone: "01000000000" });
 const token = (await api("POST", "/auth/login", { email, password: "Pass12345" })).d?.access_token;
+if (token) await completeProfile(B, token);
 if (!ok("login", token)) process.exit(1);
 
 const health = await api("GET", "/journey/recommend/health", null, token);
@@ -22,7 +24,7 @@ await api("POST", "/payment/wallet/topup", { amount: 2000, paymentMethodId: card
 const cases = [
     { name: "من موقعي (ميدان التحرير lat/lng) -> اسم محطة بالعربي", from: { lat: 30.0444, lng: 31.2357 }, to: "حلوان" },
     { name: "بالاسم الإنجليزي -> بالاسم", from: "Helwan", to: "Giza" },
-    { name: "بتفضيل الأرخص", from: "Attaba", to: "Helwan", preferences: { cost_weight: 0.8, time_weight: 0.1, transfer_weight: 0.1 } }
+    { name: "بتفضيل الأرخص", from: "Attaba", to: "Helwan", preferences: { cost_weight: 1, time_weight: 0, transfer_weight: 0, distance_weight: 0 } }
 ];
 
 let booked = null;

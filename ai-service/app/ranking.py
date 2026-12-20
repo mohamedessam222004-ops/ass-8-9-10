@@ -1,7 +1,10 @@
+"""Personalised ranking (cold-start, preference-based). Implements the normalised score from the design doc:
+S(r) = wt*T/Tmax + wc*C/Cmax + wd*D/Dmax + wx*X/Xmax   (lower = better)
+A learning-to-rank model can replace score_candidates() later, once route_interactions data exists."""
 from __future__ import annotations
 
-PREFERRED_MODE_BONUS = 0.10
-CONSTRAINT_PENALTY = 1.0
+PREFERRED_MODE_BONUS = 0.10      # assumption: subtracted from the score, scaled by share of ride time on preferred modes
+CONSTRAINT_PENALTY = 1.0         # added when a candidate breaks a limit and no candidate satisfies all limits
 
 
 def normalise_weights(p) -> dict:
@@ -89,4 +92,3 @@ def _explain(ranked, badges, w):
     for c in ranked[1:]:
         c["explanation_en"] = f"Ranked #{c['rank']}: lower match with your priorities."
         c["explanation_ar"] = f"الترتيب #{c['rank']}: أقل توافقاً مع أولوياتك."
-

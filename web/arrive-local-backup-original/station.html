@@ -1,0 +1,18 @@
+<!DOCTYPE html><html lang="en" data-page="station"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Station Gate – ARRIVE</title><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="pay.css"></head><body class="si">
+<header><div class="wrap nav"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<nav aria-label="Main"><ul><li><a href="index.html" class="">Home</a></li><li><a href="index.html#about">About</a></li><li><a href="services.html">Services</a></li><li><a href="index.html#features">Features</a></li><li><a href="#contact">Contact</a></li></ul></nav>
+<a href="#contact" class="btn cta">Get Started →</a><button class="burger" aria-label="Menu" aria-expanded="false">☰</button></div></header>
+<main class="pay-main"><div class="wrap">
+<h1>Station Gate – Ticket Check</h1><p class="lead">Scan a passenger's ticket QR code (monorail or metro) with a barcode scanner, the camera, or paste the code.</p>
+<div class="grid2"><section class="panel-w"><h2>Scan</h2>
+<form id="scanForm" class="scan-row"><label class="fld" style="flex:1;margin:0">Scanner input<input id="scan" autofocus autocomplete="off" placeholder="Scan or paste the ticket code, then press Enter"></label><button class="btn" type="submit" style="align-self:end;height:46px">Check</button></form>
+<p style="margin:12px 0"><label><input type="checkbox" id="redeem" checked> Mark the ticket as used when it is valid</label></p>
+<button class="btn alt" id="camBtn" type="button">📷 Use camera</button><span class="note" id="camNote"></span>
+<video id="cam" playsinline muted hidden></video>
+<div class="gate-result" id="result" role="status" aria-live="assertive">Waiting for a ticket…</div></section>
+<aside class="panel-w"><h2>Recent scans</h2><ul class="history" id="history"><li>No scans yet</li></ul>
+<p class="note">Demo gate: results are checked against the signing key and the scan history stored in this browser. A real station needs a server and a hardware gate controller.</p></aside></div>
+</div></main>
+<footer class="foot" id="contact"><div class="wrap"><a href="index.html" class="logo"><span class="mark"></span><span><b>ARRIVE</b><small>Smarter Transport. Better Tomorrow.</small></span></a>
+<ul><li><a href="index.html">Home</a></li><li><a href="index.html#about">About</a></li><li><a href="services.html">Services</a></li><li><a href="index.html#features">Features</a></li><li><a href="mailto:hello@arrive.example">Contact</a></li></ul>
+<span class="social"><a href="#" aria-label="Facebook">f</a><a href="#" aria-label="X">𝕏</a><a href="#" aria-label="Instagram">◎</a><a href="#" aria-label="LinkedIn">in</a></span><span>© 2026 ARRIVE. All rights reserved.</span></div></footer><script src="script.js"></script><script src="qrcode.js"></script><script src="services-data.js"></script><script src="tickets-core.js"></script><script src="station.js"></script></body></html>

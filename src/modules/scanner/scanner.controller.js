@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { sucsessresponse } from "../../common/utils/index.js";
-import { getPublicKey, offlineBundle, scanFromDevice, scannerAuth, syncOfflineScans } from "./scanner.service.js";
+import { getPublicKey, offlineBundle, revokedSince, scanFromDevice, scannerAuth, syncOfflineScans } from "./scanner.service.js";
 
 // مسارات أجهزة المسح: بتتعرّف بـ x-scanner-key (مش توكن مستخدم)
 const router = Router();
@@ -16,6 +16,10 @@ router.post("/scan", async (req, res) => sucsessresponse({ res, data: await scan
 router.get("/offline-bundle", async (req, res) => {
     res.set("Cache-Control", "no-store");
     return sucsessresponse({ res, data: await offlineBundle(req.scanner, req.query) });
+});
+router.get("/revoked", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    return sucsessresponse({ res, data: await revokedSince(req.scanner, req.query) });
 });
 router.post("/sync", async (req, res) => sucsessresponse({ res, data: await syncOfflineScans(req.scanner, req.body) }));
 
